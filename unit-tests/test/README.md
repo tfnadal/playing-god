@@ -3,7 +3,7 @@
 The code in `lib/gizmo_logic` was written by one AI; **you write the tests**, without changing the code. If a test
 shows a bug, leave the test failing and note it at the top of the test file – don't "fix" the test to pass.
 
-- Framework: Unity, via PlatformIO. Run from `code/logic-tests`: `pio test -e native`.
+- Framework: Unity, via PlatformIO. Run from `code/unit-tests`: `pio test -e native`.
 - One folder per module: `test/test_protocol/`, `test/test_panel/`, `test/test_umbrella/`, each with a `.cpp`
   containing `setUp`, `tearDown`, the tests and a `main()` that calls `UNITY_BEGIN()` / `RUN_TEST` / `UNITY_END()`.
 - The headers (`protocol.h`, `panel_logic.h`, `umbrella_logic.h`) document the intended behaviour. Test against them

@@ -68,7 +68,7 @@ void stop() {
   print();
 }
 
-// ---------- arrow keys (hold to jog, same scheme as esp32-motor-jog) ----------
+// ---------- arrow keys (hold to jog, same scheme as motor-jog) ----------
 // Holding a key gives one press, a ~500 ms pause, then auto-repeat every ~30 ms.
 // So the first press is allowed 650 ms, and once repeating the motor stops 150 ms after release.
 int keyDir = 0;                 // +1 down, -1 up, 0 none

@@ -102,7 +102,7 @@ void runTest() {
   else if (ratio < 10) Serial.println("verdict: picks up blowing, but weakly - turn the gain up a little");
   else                 Serial.println("verdict: mic works well");
   if (clipTotal > SLOTS * 20) Serial.println("note: lots of clipping - turn the gain down a bit");
-  Serial.printf("for esp32-control-panel-test: MIC_GATE ~ %.1f, MIC_FULL_SCALE ~ %.0f\n",
+  Serial.printf("for control-panel: MIC_GATE ~ %.1f, MIC_FULL_SCALE ~ %.0f\n",
                 constrain(floorMax / max(noise, 0.1f) * 1.3f, 1.5f, 4.0f), max(top - noise * 2.5f, 20.0f));
   Serial.println("\ns + Enter to run again");
 }

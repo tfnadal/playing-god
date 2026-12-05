@@ -1,5 +1,5 @@
 // Gizmo umbrella mechanism - FIT0521 + Pololu DRV8874 carrier + ESP32-S3 Thing Plus
-// Implements code/mechanism-brief.md: homing, soft limits, trapezoidal position moves,
+// Implements code/docs/mechanism-brief.md: homing, soft limits, trapezoidal position moves,
 // named states, wind effect, stall (no encoder movement) / FAULT handling.
 // No software current limit - the DRV8874's resistor-set limit (~1.21 A) is the only one.
 // Builds on Arduino-ESP32 core 2.x and 3.x.

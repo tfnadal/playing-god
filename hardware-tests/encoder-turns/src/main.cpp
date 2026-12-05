@@ -1,6 +1,6 @@
 // Gizmo - PHASE 0: how many encoder counts is one turn of the motor output shaft (= one turn of the lead screw)?
 //
-// Wiring = perfboard v2 (same as esp32-gizmo-test): EN 6, PH 7, SLEEP 21, FAULT 4, CS 10, encoder A 1 / B 2.
+// Wiring = perfboard v2 (same as motor-and-leds): EN 6, PH 7, SLEEP 21, FAULT 4, CS 10, encoder A 1 / B 2.
 //
 // HOW TO MEASURE (about 5 minutes)
 //   1. Stick a small tape flag on the lead screw (or coupler) so you can see when it has done a full turn,
@@ -26,7 +26,7 @@
 
 // ================= SETTINGS =================
 const int PIN_EN = 6, PIN_PH = 7, PIN_SLEEP = 21, PIN_FAULT = 4, PIN_CS = 10, PIN_ENC_A = 1, PIN_ENC_B = 2;
-const int      FAST_PCT    = 60;      // PWM duty while jogging normally (same as esp32-gizmo-test)
+const int      FAST_PCT    = 60;      // PWM duty while jogging normally (same as motor-and-leds)
 const int      SLOW_PCT    = 30;      // "slow" mode, for creeping onto the mark. Raise it if the motor won't start
 const int      DOWN_PH     = HIGH;    // PH level that moves the nut down (opens) - swap if backwards
 const int      ENC_SIGN    = 1;       // set to -1 if the count goes DOWN while the nut moves down

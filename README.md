@@ -1,22 +1,37 @@
-# Gizmo – "Playing God" umbrella
+# Gizmo – "Playing God" umbrella: code
 
-ESP32-S3 firmware for the umbrella mechanism and LED seeds. Each folder is its own PlatformIO project
-(`pio run -t upload`, then `pio device monitor`).
+Project brief: `../PROJECT_BRIEF.md` (read it first). Every folder with a `platformio.ini` is its own PlatformIO
+project: open that folder in VS Code, or `cd` into it and run `pio run -t upload`, then `pio device monitor`.
 
-| Folder | What |
+```
+code/
+  lib/gizmo_logic/   shared pure logic used by both ESPs (messages, sun/rain/wind, motor maths, LED colours)
+  unit-tests/        PC tests for lib/gizmo_logic:  pio test -e native
+  hardware-tests/    small test programs, one per part of the hardware
+  docs/              mechanism notes and an old schematic
+  (coming next: panel/, umbrella/, bela/ - the final programs for the three boards)
+```
+
+## hardware-tests/
+
+| Folder | Board | What it does |
+|---|---|---|
+| `encoder-turns/` | Umbrella (Thing Plus S3) | Phase 0: encoder counts per screw turn (`z`, `t N`, `mm X`, `go N`, `f` FAULT check) |
+| `motor-and-leds/` | Umbrella (Thing Plus S3) | Motor + 7 LED strands together: arrows / 0-100 / `rain` / `sun` / `test` / `id` / `demo` |
+| `control-panel/` | Panel (XIAO S3) | Mic = WIND, encoder = RAIN, TEMT6000 = SUN, candle LED; `t` mic calibration |
+| `mic/` | Panel (XIAO S3) | Mic check: 3 s quiet + 30 s recording, level graph and verdict |
+| `leds-7-strands/` | Old SparkFun ESP32 | 7 strands, rain / sun patterns, current-limited |
+| `leds-single-strand/` | Old SparkFun ESP32 | First single-strand rain / sun test with a colour-order check |
+| `motor-simple/` | Old SparkFun ESP32 | PWM + encoder count, 0-100 % position |
+| `motor-jog/` | Old SparkFun ESP32 | Arrow-key jog for stall diagnosis (current / rpm) |
+| `motor-full/` | Old SparkFun ESP32 | Older full motor firmware: homing, soft limits, moves (see `docs/mechanism-brief.md`) |
+
+## docs/
+
+| File | What |
 |---|---|
-| `src/`, `platformio.ini` | NeoPixel seeds – RAIN / SUN animations |
-| `esp32-motor-test/` | Full motor firmware: homing, soft limits, position moves, wind (see `mechanism-brief.md`) |
-| `esp32-control-panel-test/` | **Control panel XIAO ESP32-S3: MAX9814 mic (D0) = WIND, rotary encoder (D2/D4) = RAIN %, TEMT6000 (D1) = SUN on/off + %** |
-| `esp32-mic-test/` | **Mic check (XIAO, MAX4466 on D0): 3 s quiet + 30 s recording, prints each 100 ms as a 0-100 % level + graph + verdict** |
-| `esp32-gizmo-test/` | **Motor + 7 LED strands together (perfboard v2) – arrows / 0-100 / rain / sun / demo** |
-| `esp32-leds-7/` | **7 LED strands (GPIO 16, 14, 15, 17, 18, 42, 21) – RAIN / SUN, current-limited** |
-| `esp32-motor-simple/` | **Simple control: PWM + encoder count, 0-100 % linear position, no current logic** |
-| `lib/gizmo_logic/` | **Shared pure logic for both ESPs: message formats, sun/rain/wind/candle, weather, wind sequence, linkage maths, LED colours** |
-| `logic-tests/` | **PC unit tests for `lib/gizmo_logic`: `pio test -e native` (tests written by a separate AI, see `test/README.md`)** |
-| `phase0-encoder-turns/` | **Phase 0: measure encoder counts per output turn (tape flag + `z`, `t 10`, `mm X`, `go N`)** |
-| `esp32-motor-jog/` | Minimal stall-diagnosis jog: hold DOWN/UP arrow to run, prints current / rpm / HW-LIMIT |
-| `mechanism-brief.md` | Mechanism geometry, limits and required firmware behaviour |
+| `mechanism-brief.md` | Linkage geometry and limits. Out of date on the motor (says FIT0521 1:34) and lead ("2 mm" is the pitch; lead is 8 mm) |
+| `umbrella-motor-led-schematic.*` | Older motor + LED schematic |
 
 ## Messages (defined once in `lib/gizmo_logic/protocol.h`)
 
