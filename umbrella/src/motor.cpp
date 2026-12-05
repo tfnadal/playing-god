@@ -32,7 +32,7 @@ static const int   JOG_PCT       = 60;      // PWM % while holding an arrow (60 
 static const int   MOVE_PCT      = 100;      // PWM % for normal moves (full power is fine with the 300 ms soft start, tested 5 Dec)
 static const int   SLOW_PCT      = 60;      // PWM % for the last SLOW_ZONE counts, so it doesn't overshoot open / the stops
 static const uint32_t RAMP_MS    = 300;     // soft start: 0 -> full duty over this long. 300 ms makes 100 % work; instant starts trip the driver
-static const long  SLOW_ZONE     = 900;     // ~1 mm
+static const long  SLOW_ZONE     = 2600;    // ~3 mm: arrive gently, so a 100 % move can't slam into an end stop and wedge
 static const long  DEADBAND      = 90;      // ~0.1 mm: "arrived"
 // Getting stuck: if the count moves less than PROGRESS_COUNTS in PROGRESS_MS during a move...
 static const long     PROGRESS_COUNTS = 50;
@@ -75,6 +75,7 @@ static long     target = 0;
 static long     startErr = 0;          // |error| when the move started (runaway check)
 static bool     arrived = false;       // the last move finished properly (at the target, or at an end stop near it)
 static bool     boosted = false;       // this move got stuck once and now runs at BOOST_PCT
+static bool     gentle = false;        // this move runs at JOG_PCT all the way (recovery moves)
 static uint32_t rampStart = 0;         // when the current run started (soft start)
 static long     progressCount = 0;     // count and time of the last real progress during a move
 static uint32_t progressMs = 0;
@@ -176,7 +177,7 @@ void motorSetHere(NamedPos p) {
   }
 }
 
-static bool goToCounts(long t, uint32_t now) {
+static bool goToCounts(long t, uint32_t now, bool gentleMove) {
   if (!homed) { Serial.println("position unknown - jog to folded with the arrows, then h"); return false; }
   error = false;
   target = constrain(t, 0L, posInside);  // the folded and inside-out positions are the limits
@@ -184,17 +185,17 @@ static bool goToCounts(long t, uint32_t now) {
   if (labs(e) <= DEADBAND) { if (mode != M_IDLE) motorStop(nullptr); arrived = true; return true; }   // already there
   if (mode == M_IDLE) savePosition(false);
   startErr = labs(e);
-  arrived = false; boosted = false;
+  arrived = false; boosted = false; gentle = gentleMove;
   progressCount = count(); progressMs = now;
   mode = M_MOVING;
-  drive(e > 0 ? +1 : -1, labs(e) > SLOW_ZONE ? MOVE_PCT : SLOW_PCT, now);
+  drive(e > 0 ? +1 : -1, gentle ? JOG_PCT : labs(e) > SLOW_ZONE ? MOVE_PCT : SLOW_PCT, now);
   return true;
 }
 
-bool motorGoTo(NamedPos p, uint32_t now) {
-  return goToCounts(p == POS_FOLDED ? 0 : p == POS_OPEN ? posOpen : posInside, now);
+bool motorGoTo(NamedPos p, uint32_t now, bool gentleMove) {
+  return goToCounts(p == POS_FOLDED ? 0 : p == POS_OPEN ? posOpen : posInside, now, gentleMove);
 }
-bool motorGoToMm(float s, uint32_t now) { return goToCounts(sToCounts(s, STROKE_COUNTS), now); }
+bool motorGoToMm(float s, uint32_t now) { return goToCounts(sToCounts(s, STROKE_COUNTS), now, false); }
 
 void motorUpdate(uint32_t now) {
   if (mode == M_IDLE) return;
@@ -226,7 +227,7 @@ void motorUpdate(uint32_t now) {
     if (!boosted) { boosted = true; Serial.printf("motor: struggling at count %ld - boosting to %d %%\n", c, BOOST_PCT); }
     progressMs = now;                               // give the boost time to work before checking again
   }
-  int pct = boosted ? BOOST_PCT : labs(e) <= SLOW_ZONE ? SLOW_PCT : MOVE_PCT;     // slow down near the target
+  int pct = gentle ? JOG_PCT : boosted ? BOOST_PCT : labs(e) <= SLOW_ZONE ? SLOW_PCT : MOVE_PCT;   // slow down near the target
   drive(dir, pct, now);
 }
 

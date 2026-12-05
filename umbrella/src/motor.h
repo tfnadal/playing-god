@@ -17,7 +17,8 @@ void  motorUpdate(uint32_t now);           // call every loop: runs moves and al
 void  motorJog(int dir, uint32_t now);     // +1 down / -1 up. Keeps running until motorStop(). No limits (that's how
                                            // you find them); the FAULT stop and timeout still apply
 void  motorSetHere(NamedPos p);            // save the current position as folded (sets 0), open or inside-out
-bool  motorGoTo(NamedPos p, uint32_t now); // false if not set up yet ("h" first) or in error
+bool  motorGoTo(NamedPos p, uint32_t now, bool gentle = false);   // false if not set up yet ("h" first).
+                                           // gentle = JOG_PCT all the way (for getting out of trouble)
 bool  motorGoToMm(float s, uint32_t now);  // s = mm down from folded, kept between folded and inside-out
 void  motorStop(const char *why);          // stop now and sleep the driver (the lead screw holds the canopy)
 

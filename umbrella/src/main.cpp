@@ -54,6 +54,7 @@ void tellPanel(const char *msg) { linkSendRepeat(msg); Serial.printf("TX %s\n", 
 
 Weather  weather = WEATHER_IDLE;
 WindSeq  wind;
+bool     windRecovering = false;              // a motor error happened in this wind; now heading back to open
 uint32_t lastActive = 0;                      // last time anything was happening (for the idle fold)
 bool     foldedForIdle = false;               // we folded because of idle -> reopen on the next input
 
@@ -73,6 +74,7 @@ void startWind(uint32_t now) {
   }
   if (wind.step != WIND_IDLE) { Serial.println("wind: already running - ignored"); return; }
   windSeqUpdate(wind, true, false, now, WIND_HOLD_MS);   // IDLE -> UP (returns WEV_START)
+  windRecovering = false;
   Serial.println("WIND START");
   motorGoTo(POS_INSIDE, now);
 }
@@ -80,15 +82,26 @@ void startWind(uint32_t now) {
 // The wind sequence: runs every loop. Movement targets come from the step it's in.
 void updateWind(uint32_t now) {
   if (wind.step == WIND_IDLE) return;
-  if (motorError()) {                         // stall / fault mid-sequence: give up (candle must still relight)
+  if (motorError()) {
+    // Never leave the canopy inside-out: after the first motor error, try ONCE to go back to open, gently
+    // (60 % all the way). Only if that fails too, give up - the candle still has to relight.
+    if (!windRecovering) {
+      windRecovering = true;
+      Serial.println("wind: motor error - returning to open gently");
+      wind.step = WIND_BACK;
+      tellPanel(MSG_WIND_RETURN);
+      motorGoTo(POS_OPEN, now, true);
+      return;
+    }
     windSeqAbort(wind);
-    Serial.println("wind aborted - motor error");
+    windRecovering = false;
+    Serial.println("wind aborted - motor error twice. Jog it with the arrows and check the log above");
     tellPanel(MSG_WIND_DONE);                 // the candle must still relight
     return;
   }
   WindEvent e = windSeqUpdate(wind, false, motorAtTarget(), now, WIND_HOLD_MS);
   if (e == WEV_RETURN) { tellPanel(MSG_WIND_RETURN); motorGoTo(POS_OPEN, now); }   // candle starts relighting
-  if (e == WEV_DONE)   tellPanel(MSG_WIND_DONE);                                       // candle fully lit
+  if (e == WEV_DONE)   { tellPanel(MSG_WIND_DONE); windRecovering = false; }           // candle fully lit
 }
 
 // Fold away after a long idle, open again when something happens. Only once homed, and never mid-move or mid-wind.
