@@ -14,13 +14,16 @@
 //   - speed 0, current normal, count frozen while it visibly turns -> ENCODER not counting
 // When you let go it prints a summary: counts moved, average and slowest speed, peak current.
 //
-// Commands (+ Enter):  pwm 70   change power (default 100)      z   count = 0      p   print now
+// Commands (+ Enter):  pwm 70   change power (default 100)   ramp 150   soft start ms (0 = instant)
+//                      z   count = 0      p   print now
+// Compare: "pwm 100" + "ramp 0" (instant full power) vs "pwm 60" + "ramp 150" (what the umbrella code now does).
 
 #include <Arduino.h>
 
 const int PIN_EN = 6, PIN_PH = 7, PIN_SLEEP = 21, PIN_FAULT = 4, PIN_CS = 10, PIN_ENC_A = 1, PIN_ENC_B = 2;
 const int DOWN_PH = HIGH;            // same as the umbrella code: HIGH = nut down (opening)
 const uint32_t PRINT_MS = 200;
+uint32_t rampMs = 150;               // soft start 0 -> full over this long ("ramp 0" = instant start, to compare)
 
 volatile long enc = 0;
 void IRAM_ATTR onA() { enc += (digitalRead(PIN_ENC_A) == digitalRead(PIN_ENC_B)) ? 1 : -1; }
@@ -51,8 +54,8 @@ void run(int d) {
   slowest = 1e9; peakA = 0; faultSeen = 0;
   digitalWrite(PIN_SLEEP, HIGH);
   digitalWrite(PIN_PH, d > 0 ? DOWN_PH : !DOWN_PH);
-  pwm(pwmPct * 1023 / 100);
-  Serial.printf("\n--- %s at %d %% ---\n", d > 0 ? "DOWN (opening)" : "UP (folding)", pwmPct);
+  pwm(0);                                          // loop() ramps it up
+  Serial.printf("\n--- %s at %d %%, soft start %lu ms ---\n", d > 0 ? "DOWN (opening)" : "UP (folding)", pwmPct, (unsigned long)rampMs);
 }
 
 void stopMotor() {
@@ -78,9 +81,10 @@ void onArrow(int d) {
 void command(String s) {
   s.trim();
   if (s.startsWith("pwm ")) { pwmPct = constrain(s.substring(4).toInt(), 0L, 100L); Serial.printf("power %d %%\n", pwmPct); }
+  else if (s.startsWith("ramp ")) { rampMs = constrain(s.substring(5).toInt(), 0L, 2000L); Serial.printf("soft start %lu ms\n", (unsigned long)rampMs); }
   else if (s == "z") { noInterrupts(); enc = 0; interrupts(); Serial.println("count = 0"); }
   else if (s == "p") Serial.printf("count %ld  CS %.2f A  FAULT %s\n", count(), amps(), digitalRead(PIN_FAULT) ? "ok" : "LOW");
-  else if (s.length()) Serial.println("hold UP/DOWN arrow | pwm 70 | z | p");
+  else if (s.length()) Serial.println("hold UP/DOWN arrow | pwm 70 | ramp 150 (0 = instant) | z | p");
 }
 
 void readSerial() {
@@ -118,6 +122,10 @@ void loop() {
   if (keyDir && !keyHeld()) { keyDir = 0; stopMotor(); }
   if (dir && digitalRead(PIN_FAULT) == LOW) faultSeen++;
   uint32_t now = millis();
+  if (dir) {                                       // soft start: the current surge of an instant start trips the driver
+    float r = rampMs && now - runStartMs < rampMs ? (float)(now - runStartMs) / rampMs : 1.0f;
+    pwm((int)(pwmPct * r * 1023 / 100));
+  }
   if (dir && now - lastPrint >= PRINT_MS) {
     long c = count();
     float speed = labs(c - lastCount) * 1000.0f / (now - lastPrint);

@@ -7,7 +7,8 @@
 // Safety, checked every loop while driving (each prints why it stopped). There is NO software stall check: gaps in
 // the encoder signal made it trip constantly (5 Dec). At an end stop the driver's own current limit protects the
 // motor; releasing the arrow (or the timeout) stops it.
-//   FAULT   - driver FAULT pin held low for FAULT_HOLD_MS (overcurrent, overheating, supply dip)
+//   FAULT   - driver FAULT pin held low for FAULT_HOLD_MS. Short FAULT pulses are normal: the DRV8874 also pulls
+//             FAULT low while it chops at its current limit, so only a long one counts as a real fault
 //   timeout - one move running longer than MAX_RUN_MS
 //   runaway - the distance to the target growing instead of shrinking (direction or encoder sign wrong)
 
@@ -25,9 +26,12 @@ static const long  STROKE_COUNTS = 30000;   // folded -> inside-out, only used f
 static const long  DEFAULT_OPEN   = 19521;  // used until you set "o" (= 22.28 mm of 34.24 mm x 30000)
 static const long  DEFAULT_INSIDE = 29562;  // used until you set "u" (0.5 mm inside the measured end)
 
+// MORE PWM IS NOT MORE PUSH here (5 Dec): instant starts at 85-100 % pulled a current surge that made the driver
+// cut out over and over (FAULT flicker, speed 0). 40-60 % with a soft start worked. Every start ramps up over RAMP_MS.
 static const int   JOG_PCT       = 60;      // PWM % while holding an arrow (60 % worked in the Phase 0 test)
-static const int   MOVE_PCT      = 85;      // PWM % for normal moves (70 % got stuck on friction, 5 Dec)
-static const int   SLOW_PCT      = 65;      // PWM % for the last SLOW_ZONE counts (45 % got stuck). Never below JOG_PCT
+static const int   MOVE_PCT      = 60;      // PWM % for normal moves
+static const int   SLOW_PCT      = 50;      // PWM % for the last SLOW_ZONE counts
+static const uint32_t RAMP_MS    = 150;     // soft start: 0 -> full duty over this long (the old jog test used 100 ms)
 static const long  SLOW_ZONE     = 900;     // ~1 mm
 static const long  DEADBAND      = 90;      // ~0.1 mm: "arrived"
 // Getting stuck: if the count moves less than PROGRESS_COUNTS in PROGRESS_MS during a move...
@@ -35,10 +39,10 @@ static const long     PROGRESS_COUNTS = 50;
 static const uint32_t PROGRESS_MS     = 500;
 static const long     NEAR_TARGET     = 900;   // ...within ~1 mm of the target: call it arrived (it's at an end stop -
                                                //    positions set by jogging into the stop can't always be re-reached)
-static const int      BOOST_PCT       = 100;   // ...further away: push at full power for the rest of the move
+static const int      BOOST_PCT       = 70;    // ...further away: a little more for the rest of the move (NOT 100 %)
 
 static const uint32_t FAULT_GRACE   = 5;      // ignore FAULT this long after waking the driver (~1 ms wake-up)
-static const uint32_t FAULT_HOLD_MS = 20;     // FAULT must stay low this long (short blips = PWM noise, ignored)
+static const uint32_t FAULT_HOLD_MS = 1000;   // FAULT low this long = real fault. Shorter = current-limit chopping
 static const uint32_t MAX_RUN_MS    = 20000;  // no single move should take this long
 static const long     RUNAWAY       = 2000;   // counts the error may grow by before we decide it's going the wrong way
 static const bool     RESTORE_POSITION = true;   // after a power cycle, carry on from the last clean stop
@@ -71,6 +75,7 @@ static long     target = 0;
 static long     startErr = 0;          // |error| when the move started (runaway check)
 static bool     arrived = false;       // the last move finished properly (at the target, or at an end stop near it)
 static bool     boosted = false;       // this move got stuck once and now runs at BOOST_PCT
+static uint32_t rampStart = 0;         // when the current run started (soft start)
 static long     progressCount = 0;     // count and time of the last real progress during a move
 static uint32_t progressMs = 0;
 static int      dir = 0;               // +1 down, -1 up, 0 stopped
@@ -83,12 +88,15 @@ static float amps() { return analogReadMilliVolts(PIN_CS) * 2 / 1100.0f; }   // 
 static void drive(int d, int pct, uint32_t now) {
   if (d != dir) {                       // (re)starting: reset the timeout and fault timers
     runStart = now;
+    rampStart = now;
     faultSince = 0;
   }
   dir = d;
   digitalWrite(PIN_SLEEP, HIGH);
   digitalWrite(PIN_PH, d > 0 ? DOWN_PH : !DOWN_PH);
-  pwm(pct * PWM_TOP / 100);
+  // Soft start: ramp from 0 to pct over RAMP_MS. drive() is called every loop, so the ramp runs by itself.
+  float ramp = now - rampStart < RAMP_MS ? (float)(now - rampStart) / RAMP_MS : 1.0f;
+  pwm((int)(pct * ramp * PWM_TOP / 100));
 }
 
 // Remember where we stopped, so a power cycle doesn't lose the position. "valid" is cleared while moving, so a
@@ -200,7 +208,7 @@ void motorUpdate(uint32_t now) {
     Serial.printf("motor: stuck at count %ld, target %ld\n", count(), target);
     fail("ran too long"); return;
   }
-  if (mode == M_JOGGING) return;        // jogs run until the arrow is released (main.cpp calls motorStop)
+  if (mode == M_JOGGING) { drive(dir, JOG_PCT, now); return; }   // keeps the soft-start ramp going; runs until released
 
   // ---- moves ----
   long e = target - count();
