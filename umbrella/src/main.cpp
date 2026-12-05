@@ -12,7 +12,8 @@
 //            go f / go o / go u     go to folded / open / inside-out
 //            g 15       go to about 15 mm down from folded            x  stop
 //   First time: jog to folded, h; jog to open, o; jog to inside-out, u. After that only h when the position is lost.
-//   LEDS     show sun | show rain | show rainbow | show off | show auto     t colour test   i identify
+//   LEDS     show sun | show rain | show rainbow | show off | show auto
+//            t  colour test on/off (all strands cycle R, G, B)    i  identify on/off (panel n = n green seeds)
 //            m 0-255    master brightness
 //   LINK     panel      listen to the panel again (after a local weather command)
 //   SOUND    thunder    send WIND to the Bela only (every Bela line is echoed on USB as "BELA ...")
@@ -140,7 +141,7 @@ void help() {
   Serial.println("weather: s | s 45   r 3   b   w (wind)   light   0");
   Serial.println("motor:   hold UP/DOWN arrow to jog   h = folded here   o = open here   u = inside-out here");
   Serial.println("         go f | go o | go u   g 15 (mm)   x stop");
-  Serial.println("leds:    show sun|rain|rainbow|off|auto   t colours   i identify   m 0-255     p status");
+  Serial.println("leds:    show sun|rain|rainbow|off|auto   t colour test on/off   i identify on/off   m 0-255   p status");
   Serial.println("link:    panel (listen to the panel again after a local weather command)   sound: thunder");
 }
 
@@ -165,13 +166,13 @@ void command(String s) {
   else if (s == "go u")         motorGoTo(POS_INSIDE, now);
   else if (s.startsWith("g "))  motorGoToMm(s.substring(2).toFloat(), now);
   else if (s == "x")            { if (wind.step != WIND_IDLE) { windSeqAbort(wind); Serial.println("WIND DONE (stopped)"); } motorStop("x"); }
-  else if (s == "show sun")     ledsForce(ANIM_SUN);
-  else if (s == "show rain")    ledsForce(ANIM_RAIN);
-  else if (s == "show rainbow") ledsForce(ANIM_RAINBOW);
-  else if (s == "show off")     ledsForce(ANIM_OFF);
-  else if (s == "show auto")    ledsForce(-1);
-  else if (s == "t")            { if (motorBusy()) motorStop("colour test"); ledsColourTest(); }   // tests block: stop first
-  else if (s == "i")            { if (motorBusy()) motorStop("identify"); ledsIdentify(); }
+  else if (s == "show sun")     { ledsTest(TEST_OFF); ledsForce(ANIM_SUN); }
+  else if (s == "show rain")    { ledsTest(TEST_OFF); ledsForce(ANIM_RAIN); }
+  else if (s == "show rainbow") { ledsTest(TEST_OFF); ledsForce(ANIM_RAINBOW); }
+  else if (s == "show off")     { ledsTest(TEST_OFF); ledsForce(ANIM_OFF); }
+  else if (s == "show auto")    { ledsTest(TEST_OFF); ledsForce(-1); }
+  else if (s == "t")            ledsTest(ledsTestMode() == TEST_COLOUR ? TEST_OFF : TEST_COLOUR);     // t again = off
+  else if (s == "i")            ledsTest(ledsTestMode() == TEST_IDENTIFY ? TEST_OFF : TEST_IDENTIFY); // i again = off
   else if (s.startsWith("m "))  ledsSetMaster(constrain(s.substring(2).toInt(), 0L, 255L));
   else if (s == "p")            {}
   else { help(); return; }

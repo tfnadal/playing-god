@@ -16,7 +16,7 @@ const uint8_t PANEL_PINS[NUM_PANELS] = {12, 18, 17, 16, 15, 14};   // panels 1-6
 const uint8_t BASE_PIN   = 42;                                     // base RGB strip (R7 220R on board 1)
 // Panels that are actually wired. Only these are drawn, sent and counted in the current budget.
 // Set the others to true as they're connected.
-const bool    PANEL_CONNECTED[NUM_PANELS] = {true, false, false, false, false, false};
+const bool    PANEL_CONNECTED[NUM_PANELS] = {true, true, true, true, true, true};
 
 // Colour order = the order the LED chip wants the red/green/blue bytes in. If "t" shows red as green (etc.),
 // change it here. NEO_BGR worked on the seed strands before; the base strip may be a different chip.
@@ -65,6 +65,8 @@ static uint8_t rainColour[NUM_PANELS][PANEL_LEDS];
 static Weather  weather = WEATHER_IDLE;
 static int      sunPct = 0, zone = 1;
 static int      forced = -1;                      // -1 normal, else an Anim value
+static int      testMode = TEST_OFF;              // colour test / identify replace the animations while on
+static int      testStep = -1;                    // colour test: which colour is showing (to print changes)
 static bool     motorRunning = false;
 static bool     lightningOn = false;
 static uint32_t lightningStart = 0;
@@ -110,6 +112,23 @@ static void drawBase(uint32_t now) {
     else level = lightningLevel(e);
   }
   for (int i = 0; i < BASE_LEDS; i++) basePx[i] = rgbScale(LIGHTNING, level);   // off unless lightning
+}
+
+// ================= TESTS =================
+// Drawn like any other frame (so the current cap still applies), and they stay on until turned off.
+static void drawTest(uint32_t now) {
+  if (testMode == TEST_COLOUR) {
+    static const RGB C[3] = {{90, 0, 0}, {0, 90, 0}, {0, 0, 90}};   // pure colours: easy to judge, low current
+    static const char *N[3] = {"RED", "GREEN", "BLUE"};
+    int k = (now / 1000) % 3;
+    if (k != testStep) { testStep = k; Serial.printf("colour test: %s (wrong colour on a strand -> change its COLOUR_ORDER)\n", N[k]); }
+    for (int p = 0; p < NUM_PANELS; p++) for (int i = 0; i < PANEL_LEDS; i++) panelPx[p][i] = C[k];
+    for (int i = 0; i < BASE_LEDS; i++) basePx[i] = C[k];
+  } else {                                                   // identify: n green seeds = panel n, rest dim blue
+    for (int p = 0; p < NUM_PANELS; p++)
+      for (int i = 0; i < PANEL_LEDS; i++) panelPx[p][i] = i <= p ? RGB{0, 90, 0} : RGB{0, 0, 15};
+    for (int i = 0; i < BASE_LEDS; i++) basePx[i] = i < 7 ? RGB{0, 90, 0} : RGB{0, 0, 15};
+  }
 }
 
 // ================= OUTPUT =================
@@ -161,6 +180,7 @@ void ledsBegin() {
 void ledsUpdate(uint32_t now) {
   if (now - lastFrame < FRAME_MS) return;
   lastFrame = now;
+  if (testMode != TEST_OFF) { drawTest(now); showFrame(); return; }   // tests replace the animations until turned off
   for (int p = 0; p < NUM_PANELS; p++) {
     Anim a = forced >= 0 ? (Anim)forced : panelAnim(weather, p);
     // In force mode, show something even if that input is off
@@ -183,31 +203,19 @@ void ledsLightning(uint32_t now) { lightningOn = true; lightningStart = now; }
 void ledsSetMotorRunning(bool running) { motorRunning = running; }
 void ledsSetMaster(uint8_t level) { master = level; }
 
-void ledsColourTest() {
-  const RGB test[] = {{60, 0, 0}, {0, 60, 0}, {0, 0, 60}};  // dim pure colours: easy to judge, low current
-  const char *names[] = {"RED", "GREEN", "BLUE"};
-  for (int k = 0; k < 3; k++) {
-    Serial.printf("colour test: %s - if a strand shows a different colour, change its COLOUR_ORDER in leds.cpp\n", names[k]);
-    for (int p = 0; p < NUM_PANELS; p++) { if (PANEL_CONNECTED[p]) { panelStrip[p].fill(panelStrip[p].Color(test[k].r, test[k].g, test[k].b)); panelStrip[p].show(); } }
-    baseStrip.fill(baseStrip.Color(test[k].r, test[k].g, test[k].b)); baseStrip.show();
-    delay(1000);
-  }
-  lastFrame = 0;                                            // next ledsUpdate redraws straight away
-}
+int ledsTestMode() { return testMode; }
 
-void ledsIdentify() {
-  for (int p = 0; p < NUM_PANELS; p++) {
-    panelStrip[p].clear();
-    for (int i = 0; i <= p; i++) panelStrip[p].setPixelColor(i, 0, 40, 0);   // panel n: n green seeds
-    panelStrip[p].show();
-    Serial.printf("panel %d = GPIO %d%s: should show %d green\n", p + 1, PANEL_PINS[p], PANEL_CONNECTED[p] ? "" : " (marked not connected)", p + 1);
-  }
-  baseStrip.clear();
-  for (int i = 0; i < 7; i++) baseStrip.setPixelColor(i, 0, 40, 0);
-  baseStrip.show();
-  Serial.printf("base  = GPIO %d: should show 7 green\n", BASE_PIN);
-  delay(4000);
+void ledsTest(int mode) {
+  testMode = mode;
+  testStep = -1;                                            // print the first colour straight away
   lastFrame = 0;
+  if (mode == TEST_COLOUR) Serial.println("colour test ON: every strand cycles RED, GREEN, BLUE (1 s each). t again to stop");
+  if (mode == TEST_IDENTIFY) {
+    Serial.println("identify ON: panel n lights its first n seeds GREEN, the rest dim BLUE. i again to stop");
+    for (int p = 0; p < NUM_PANELS; p++) Serial.printf("  panel %d = GPIO %d -> %d green%s\n", p + 1, PANEL_PINS[p], p + 1, PANEL_CONNECTED[p] ? "" : "  (marked NOT connected: dark)");
+    Serial.printf("  base    = GPIO %d -> 7 green\n", BASE_PIN);
+  }
+  if (mode == TEST_OFF) Serial.println("test off");
 }
 
 void ledsPrintStatus() {

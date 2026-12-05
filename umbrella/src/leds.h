@@ -14,6 +14,9 @@ void ledsForce(int anim);
 void ledsLightning(uint32_t now);           // start one lightning strike on the base strip
 void ledsSetMotorRunning(bool running);     // lowers the current budget while the motor runs (used from phase 3)
 void ledsSetMaster(uint8_t level);          // overall brightness 0-255
-void ledsColourTest();                      // blocking ~3 s: red, green, blue on every strand
-void ledsIdentify();                        // blocking ~4 s: strand n lights n seeds, base lights 7
+// Tests (don't block, stay on until turned off): TEST_COLOUR cycles red / green / blue on every strand;
+// TEST_IDENTIFY lights panel n's first n seeds green (rest dim blue), and 7 green on the base strip.
+enum { TEST_OFF, TEST_COLOUR, TEST_IDENTIFY };
+void ledsTest(int mode);
+int  ledsTestMode();
 void ledsPrintStatus();
