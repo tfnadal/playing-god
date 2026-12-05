@@ -1,6 +1,7 @@
 // Gizmo umbrella mechanism - FIT0521 + Pololu DRV8874 carrier + ESP32-S3 Thing Plus
 // Implements code/mechanism-brief.md: homing, soft limits, trapezoidal position moves,
-// named states, wind effect, stall / FAULT handling.
+// named states, wind effect, stall (no encoder movement) / FAULT handling.
+// No software current limit - the DRV8874's resistor-set limit (~1.21 A) is the only one.
 // Builds on Arduino-ESP32 core 2.x and 3.x.
 //
 // Serial at 115200. Every command is acknowledged; any line ending (or none) works.
@@ -68,13 +69,12 @@ const uint32_t SETTLE_MS       = 2000;
 const float    CS_MV_PER_A    = 1100.0f;  // 1.1 V/A
 const float    CS_DIVIDER     = 2.0f;
 // Hardware limit: 6.8k VREF-GND, 10k pull-up to 3.3 V -> VREF 1.34 V -> ~1.21 A (I = VREF / 1.1 V/A)
-const float    STALL_AMPS     = 1.15f;    // just under the ~1.21 A hardware limit
-const uint32_t STALL_MS       = 800;
+const uint32_t STALL_MS       = 800;      // no encoder movement for this long = stalled
 const long     STALL_MIN_CNT  = 4;        // counts that count as "moving"
 const int      JOG_MAX_PCT    = 35;
 const uint32_t JOG_MAX_MS     = 2000;
 const uint32_t FAULT_DEBOUNCE_MS = 20;    // ignore FAULT-low blips from start-up inrush
-const uint32_t HOME_GRACE_MS     = 200;   // homing ignores the current limit while starting
+const uint32_t HOME_GRACE_MS     = 200;   // homing ignores the FAULT pin while starting
 
 // ---------- PWM wrappers: core 3.x uses pin-based LEDC, core 2.x uses channels ----------
 const int PWM_FREQ = 20000, PWM_BITS = 10, PWM_TOP = (1 << PWM_BITS) - 1;
@@ -142,19 +142,17 @@ int  sDirOfOutput() { return outPct == 0 ? 0 : ((outPct > 0) == (DIR_SIGN > 0) ?
 
 float motorAmps() { return analogReadMilliVolts(PIN_CS) * CS_DIVIDER / CS_MV_PER_A; }
 
-// ---------- stall detection (>= STALL_AMPS or no encoder movement for >300 ms) ----------
-struct { uint32_t lastMoveMs, overSince; long lastCnt; } st;
-void stallReset() { st.lastMoveMs = millis(); st.overSince = 0; st.lastCnt = readCount(); }
-int stallCheck() {                                                // 0 none, 1 current, 2 no movement
+// ---------- stall detection (no encoder movement for > STALL_MS) ----------
+struct { uint32_t lastMoveMs; long lastCnt; } st;
+void stallReset() { st.lastMoveMs = millis(); st.lastCnt = readCount(); }
+int stallCheck() {                                                // 0 none, 2 no movement
   uint32_t now = millis(); long c = readCount();
   if (labs(c - st.lastCnt) >= STALL_MIN_CNT) { st.lastCnt = c; st.lastMoveMs = now; }
-  if (outPct == 0) { st.lastMoveMs = now; st.overSince = 0; return 0; }
-  if (ampsF >= STALL_AMPS) { if (!st.overSince) st.overSince = now; else if (now - st.overSince > STALL_MS) return 1; }
-  else st.overSince = 0;
+  if (outPct == 0) { st.lastMoveMs = now; return 0; }
   if (now - st.lastMoveMs > STALL_MS) return 2;
   return 0;
 }
-const char *stallName(int k) { return k == 1 ? "over-current" : "no encoder movement"; }
+const char *stallName(int) { return "no encoder movement"; }
 
 // ---------- status ----------
 void printStatus() {

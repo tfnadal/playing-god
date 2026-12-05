@@ -1,12 +1,10 @@
 // Gizmo - minimal motor jog, for diagnosing stalls.
 //
 //   Hold DOWN arrow -> motor runs one way.   Hold UP arrow -> other way.   Release -> stop.
-//   +  /  -         -> raise / lower the stall current limit by 0.05 A.
 //
 // Use `pio device monitor` (sends arrow keys immediately; the Arduino Serial Monitor can't).
 // While running it prints current, encoder speed and whether the driver is at its hardware
-// current limit, so you can see WHY it stops:
-//   "STALL (software)"   -> current stayed above stallAmps   -> raise it with +
+// current limit, so you can see WHY it stops. No software current limit - only the DRV8874's own:
 //   "HW-LIMIT" flag      -> DRV8874 is chopping at its resistor-set limit (~1.21 A with 6.8k)
 //   rpm drops to 0 with neither -> motor simply out of torque at this DUTY_PCT
 
@@ -17,8 +15,6 @@ const int PIN_EN = 5, PIN_PH = 6, PIN_SLEEP = 7, PIN_FAULT = 4, PIN_CS = 10, PIN
 
 // ---------- settings - edit these ----------
 const int      DUTY_PCT  = 40;      // drive strength while a key is held (0-100)
-float          stallAmps = 1.05f;   // stop if current stays above this...   (+/- keys change it)
-const uint32_t STALL_MS  = 300;     // ...for this long
 const int      DOWN_PH   = HIGH;    // PH level for the DOWN arrow - swap to LOW if it runs the wrong way
 const float    COUNTS_PER_SCREW_TURN = 1496;   // 4 x 11 CPR x 34:1 (unverified) - only used for the rpm print
 
@@ -47,8 +43,8 @@ uint32_t lastKeyMs = 0;
 bool repeating = false;
 bool keyHeld() { return keyDir && millis() - lastKeyMs < (repeating ? 150 : 650); }
 
-bool running = false, stalled = false;
-uint32_t runStart, overSince, lastPrint;
+bool running = false;
+uint32_t runStart, lastPrint;
 long countAtStart, countAtPrint;
 float amps = 0, peakAmps = 0;
 
@@ -63,7 +59,7 @@ void stopMotor(const char *why) {
 void onArrow(int dir) {
   uint32_t now = millis();
   if (dir == keyDir && now - lastKeyMs < 650) repeating = true;     // same key still held
-  else { repeating = false; stalled = false; if (running) stopMotor("direction change"); }
+  else { repeating = false; if (running) stopMotor("direction change"); }
   keyDir = dir; lastKeyMs = now;
 }
 
@@ -74,12 +70,7 @@ void readKeys() {               // arrow keys arrive as ESC [ A (up) / ESC [ B (
     if (esc == 0 && c == 27) esc = 1;
     else if (esc == 1 && c == '[') esc = 2;
     else if (esc == 2) { esc = 0; if (c == 'A') onArrow(-1); if (c == 'B') onArrow(+1); }
-    else {
-      esc = 0;
-      if (c == '+' || c == '=') stallAmps = min(stallAmps + 0.05f, 1.5f);
-      if (c == '-' || c == '_') stallAmps = max(stallAmps - 0.05f, 0.1f);
-      if (c == '+' || c == '=' || c == '-' || c == '_') Serial.printf("stall limit %.2f A\n", stallAmps);
-    }
+    else esc = 0;
   }
 }
 
@@ -95,7 +86,7 @@ void setup() {
   pwmAttach(); pwmWrite(0);
   Serial.begin(115200);
   delay(1500);
-  Serial.printf("\nmotor jog: hold DOWN/UP arrow. +/- stall limit (now %.2f A). duty %d%%\n", stallAmps, DUTY_PCT);
+  Serial.printf("\nmotor jog: hold DOWN/UP arrow. duty %d%%\n", DUTY_PCT);
 }
 
 void loop() {
@@ -105,15 +96,14 @@ void loop() {
 
   if (!keyHeld()) {
     if (running) stopMotor("released");
-    keyDir = 0; stalled = false;
+    keyDir = 0;
     return;
   }
-  if (stalled) return;          // wait for the key to be released
 
   if (!running) {               // start
     digitalWrite(PIN_SLEEP, HIGH); delay(2);
     digitalWrite(PIN_PH, keyDir > 0 ? DOWN_PH : !DOWN_PH);
-    running = true; runStart = lastPrint = millis(); overSince = 0; peakAmps = 0;
+    running = true; runStart = lastPrint = millis(); peakAmps = 0;
     countAtStart = countAtPrint = encCount;
     Serial.printf("%s at %d%%\n", keyDir > 0 ? "DOWN" : "UP", DUTY_PCT);
   }
@@ -123,20 +113,11 @@ void loop() {
   pwmWrite((int)(DUTY_PCT / 100.0f * ramp * PWM_TOP));
   peakAmps = max(peakAmps, amps);
 
-  // software stall limit
-  if (amps >= stallAmps) { if (!overSince) overSince = millis(); }
-  else overSince = 0;
-  if (overSince && millis() - overSince > STALL_MS) {
-    stalled = true;
-    stopMotor("STALL (software) - release key; raise limit with +");
-    return;
-  }
-
   if (millis() - lastPrint >= 100) {
     long c = encCount;
     float rpm = (c - countAtPrint) / COUNTS_PER_SCREW_TURN / ((millis() - lastPrint) / 60000.0f);
-    Serial.printf("%-4s %3d%%  %.2f A (limit %.2f)  screw %+6.1f rpm  cnt %+7ld%s\n",
-                  keyDir > 0 ? "DOWN" : "UP", DUTY_PCT, amps, stallAmps, rpm, c - countAtStart,
+    Serial.printf("%-4s %3d%%  %.2f A  screw %+6.1f rpm  cnt %+7ld%s\n",
+                  keyDir > 0 ? "DOWN" : "UP", DUTY_PCT, amps, rpm, c - countAtStart,
                   digitalRead(PIN_FAULT) == LOW ? "  HW-LIMIT" : "");
     countAtPrint = c; lastPrint = millis();
   }

@@ -1,0 +1,175 @@
+// Gizmo control panel - input test for the Seeed XIAO ESP32-S3. Prints WIND / RAIN / SUN to Serial (115200).
+//
+//   MAX9814 mic   OUT  -> D0 (GPIO1)   blow on it   -> "WIND START", "WIND 63%" while blowing, "WIND STOP"
+//   TEMT6000      SIG  -> D1 (GPIO2)   light/cover  -> "SUN ON" / "SUN OFF" and "SUN 72%"
+//   Potentiometer wiper-> D2 (GPIO3)   turn it      -> "RAIN 35%", "RAIN OFF" at the bottom end
+//   LED (+220R)   -> D3 (GPIO4)    "candle": on until 0.5 s of 99 % wind blows it out, slowly fades back on 2 s later
+//   All three powered from 3V3 + GND (never 5V - outputs must stay under 3.3 V).
+//
+// All on ADC1, so readings keep working once Wi-Fi / ESP-NOW is switched on.
+//
+// Serial commands (+ Enter):  p  print status now     d  raw-value debug on/off (for tuning the constants)
+
+#include <Arduino.h>
+
+// ---------- pins ----------
+const int MIC_PIN   = D0;
+const int LIGHT_PIN = D1;
+const int POT_PIN   = D2;
+const int LED_PIN   = D3;
+
+// ---------- mic / wind ----------
+const int   MIC_WINDOW_MS  = 20;     // amplitude measured over this window
+const float WIND_ON_PCT    = 25;     // level that counts as blowing...
+const float WIND_OFF_PCT   = 12;     // ...and must drop below this to stop
+const int   WIND_START_MS  = 120;    // must blow this long to start (ignores claps/taps)
+const int   WIND_STOP_MS   = 300;
+const int   MIC_FULL_SCALE = 1500;   // peak-to-peak ADC counts above the quiet level that = 100 % (tune with d)
+
+// ---------- pot / rain ----------
+const int   POT_MIN       = 60;      // raw reading at the "off" end (a bit above 0 so it reliably hits OFF)
+const int   POT_MAX       = 4030;    // raw reading at the full end
+const bool  POT_REVERSE   = false;   // true if turning clockwise makes it go down (or swap the outer legs)
+const int   RAIN_STEP     = 2;       // only report changes of at least this many %
+
+// ---------- light / sun ----------
+const int   LIGHT_DARK    = 20;      // raw reading that = 0 %   (tune with d: cover the sensor)
+const int   LIGHT_BRIGHT  = 2500;    // raw reading that = 100 % (tune with d: torch / lamp on it)
+const float SUN_ON_PCT    = 55;      // brighter than this = SUN ON...
+const float SUN_OFF_PCT   = 45;      // ...and darker than this = SUN OFF
+const int   SUN_STEP      = 5;       // only report changes of at least this many %
+
+// ---------- candle LED ----------
+const float BLOW_OUT_PCT  = 99;      // wind level that counts as a full blow
+const int   BLOW_OUT_MS   = 500;    // must be held this long to blow the LED out
+const int   RELIGHT_MS    = 2000;    // LED starts coming back on this long after going out
+const int   FADE_IN_MS    = 3000;    // ...and takes this long to fade up to full brightness
+
+bool dbg = false;
+
+// ================= wind (MAX9814) =================
+// Output sits at ~1.25 V when silent and swings around it, so measure the peak-to-peak swing.
+bool  windOn = false;
+float quiet = -1, windPct = 0;
+uint32_t aboveSince = 0, belowSince = 0, lastWindPrint = 0;
+
+float micLevel() {
+  int lo = 4095, hi = 0;
+  uint32_t t0 = millis();
+  while (millis() - t0 < (uint32_t)MIC_WINDOW_MS) { int v = analogRead(MIC_PIN); lo = min(lo, v); hi = max(hi, v); }
+  float amp = hi - lo;
+  if (quiet < 0) quiet = amp;
+  if (!windOn) quiet += (amp - quiet) * 0.01f;              // slowly learn the room's noise level
+  return constrain((amp - quiet) / MIC_FULL_SCALE * 100.0f, 0.0f, 100.0f);
+}
+
+void updateWind() {
+  float lvl = micLevel();
+  windPct += (lvl - windPct) * 0.3f;
+  uint32_t now = millis();
+  if (!windOn) {
+    if (windPct > WIND_ON_PCT) { if (!aboveSince) aboveSince = now; } else aboveSince = 0;
+    if (aboveSince && now - aboveSince > (uint32_t)WIND_START_MS) { windOn = true; belowSince = 0; Serial.println("WIND START"); }
+  } else {
+    if (windPct < WIND_OFF_PCT) { if (!belowSince) belowSince = now; } else belowSince = 0;
+    if (belowSince && now - belowSince > (uint32_t)WIND_STOP_MS) { windOn = false; aboveSince = 0; Serial.println("WIND STOP"); }
+    else if (now - lastWindPrint > 200) { lastWindPrint = now; Serial.printf("WIND %d%%\n", (int)windPct); }
+  }
+}
+
+// ================= rain (potentiometer) =================
+float potRaw = -1;
+int rainPct = -1;
+
+int readAvg(int pin, int n = 8) { long s = 0; for (int i = 0; i < n; i++) s += analogRead(pin); return s / n; }
+
+void updateRain() {
+  int raw = readAvg(POT_PIN);
+  potRaw = potRaw < 0 ? raw : potRaw + (raw - potRaw) * 0.25f;   // smooth out jitter
+  float pct = (potRaw - POT_MIN) * 100.0f / (POT_MAX - POT_MIN);
+  if (POT_REVERSE) pct = 100 - pct;
+  int p = (int)constrain(pct + 0.5f, 0.0f, 100.0f);
+  // report when it moves a full step, or lands exactly on an end
+  bool report = rainPct < 0 || abs(p - rainPct) >= RAIN_STEP || ((p == 0 || p == 100) && p != rainPct);
+  if (!report) return;
+  rainPct = p;
+  if (rainPct == 0) Serial.println("RAIN OFF"); else Serial.printf("RAIN %d%%\n", rainPct);
+}
+
+// ================= sun (TEMT6000) =================
+// Output rises with brightness (0 V dark -> up to 3.3 V very bright).
+bool sunOn = false;
+float sunPct = -1;
+int lastSunPrinted = -100;
+int lightRaw = 0;
+
+void updateSun() {
+  lightRaw = readAvg(LIGHT_PIN);
+  float pct = constrain((lightRaw - LIGHT_DARK) * 100.0f / (LIGHT_BRIGHT - LIGHT_DARK), 0.0f, 100.0f);
+  sunPct = sunPct < 0 ? pct : sunPct + (pct - sunPct) * 0.3f;
+  bool on = sunOn ? sunPct > SUN_OFF_PCT : sunPct > SUN_ON_PCT;
+  if (on != sunOn) { sunOn = on; Serial.println(sunOn ? "SUN ON" : "SUN OFF"); }
+  if (abs((int)sunPct - lastSunPrinted) >= SUN_STEP) { lastSunPrinted = (int)sunPct; Serial.printf("SUN %d%%\n", lastSunPrinted); }
+}
+
+// ================= candle LED =================
+bool ledOn = true;                     // lit or fading back in (can be blown out again while fading)
+uint32_t fullSince = 0, outSince = 0, fadeStart = 0;
+int ledLevel = -1;                     // last PWM value written
+
+void setLed(int v) { if (v != ledLevel) { ledLevel = v; analogWrite(LED_PIN, v); } }
+
+void updateLed() {
+  uint32_t now = millis();
+  if (ledOn) {
+    if (windPct >= BLOW_OUT_PCT) { if (!fullSince) fullSince = now; } else fullSince = 0;
+    if (fullSince && now - fullSince >= (uint32_t)BLOW_OUT_MS) {
+      ledOn = false; outSince = now; fullSince = 0; fadeStart = 0;
+      setLed(0); Serial.println("LED OUT");
+      return;
+    }
+    if (fadeStart) {                   // relighting: ramp up, squared so it looks even to the eye
+      float t = (now - fadeStart) / (float)FADE_IN_MS;
+      if (t >= 1) { fadeStart = 0; setLed(255); Serial.println("LED ON"); }
+      else setLed((int)(t * t * 255 + 0.5f));
+    }
+  } else if (now - outSince >= (uint32_t)RELIGHT_MS) {
+    ledOn = true; fadeStart = now; fullSince = 0;
+    Serial.println("LED RELIGHTING");
+  }
+}
+
+void printAll() {
+  Serial.printf("status: WIND %s %d%% | RAIN %d%% | SUN %s %d%% | LED %s\n",
+                windOn ? "ON" : "off", (int)windPct, rainPct, sunOn ? "ON" : "off", (int)sunPct, ledOn ? (fadeStart ? "relighting" : "on") : "out");
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(1500);                         // give USB serial time to connect
+  pinMode(LED_PIN, OUTPUT);
+  setLed(255);                         // candle starts lit
+  analogReadResolution(12);
+  for (int p : {MIC_PIN, LIGHT_PIN, POT_PIN}) analogSetPinAttenuation(p, ADC_11db);   // full 0-3.3 V range
+  Serial.println("\nGizmo control panel test (XIAO ESP32-S3)");
+  Serial.println("  mic D0 / light D1 / pot D2 / LED D3");
+  Serial.println("blow = WIND, turn pot = RAIN, light = SUN.   p = status, d = raw debug");
+}
+
+void loop() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == 'p') printAll();
+    if (c == 'd') { dbg = !dbg; Serial.printf("debug %s\n", dbg ? "on" : "off"); }
+  }
+  updateWind();                        // ~20 ms (one mic window)
+  updateRain();
+  updateSun();
+  updateLed();
+
+  static uint32_t lastDbg = 0;
+  if (dbg && millis() - lastDbg > 250) {
+    lastDbg = millis();
+    Serial.printf("raw  mic quiet %4.0f lvl %3.0f%% | pot %4.0f | light %4d\n", quiet, windPct, potRaw, lightRaw);
+  }
+}
