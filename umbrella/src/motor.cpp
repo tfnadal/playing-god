@@ -21,7 +21,10 @@ static const long  STROKE_COUNTS = 30000;   // encoder counts folded -> inside-o
 static const float SOFT_MM       = 0.5;     // soft limits this far inside each end stop (the linkage jams past the ends)
 
 static const int   MOVE_PCT      = 70;      // PWM % for normal moves
-static const int   SLOW_PCT      = 40;      // PWM % near the target, for jogging and for homing. Raise if it won't start
+static const int   SLOW_PCT      = 40;      // PWM % near the target and for jogging. Raise if it won't start
+static const int   HOME_PCT      = 60;      // PWM % for homing (40 % could fail to start from inside-out under load)
+static const uint32_t BACKOFF_MS = 1500;    // homing: if it barely moved, drive down this long, then try up again
+static const long  MIN_HOME_MOVE = 500;     // homing must travel at least this many counts to trust the result
 static const float SLOW_ZONE_MM  = 1.5;     // switch to SLOW_PCT this close to the target
 static const float DEADBAND_MM   = 0.1;     // "arrived" inside this
 
@@ -34,9 +37,10 @@ static const long     RUNAWAY       = 2000;   // counts the error may grow by be
 
 // ================= ENCODER =================
 // Interrupt on every edge of A and B = 4 counts per pulse. encSign flips the count if homing finds it backwards.
+// Starts at -1: in the Phase 0 test the raw count went UP (+32,551) while the nut went up, and we want s (down) positive.
 static volatile long     enc = 0;
 static volatile uint32_t lastEdgeMs = 0;
-static int encSign = 1;
+static int encSign = -1;
 static void IRAM_ATTR onA() { enc += (digitalRead(PIN_ENC_A) == digitalRead(PIN_ENC_B)) ? 1 : -1; lastEdgeMs = millis(); }
 static void IRAM_ATTR onB() { enc += (digitalRead(PIN_ENC_A) != digitalRead(PIN_ENC_B)) ? 1 : -1; lastEdgeMs = millis(); }
 static long count() { noInterrupts(); long c = enc; interrupts(); return c * encSign; }
@@ -60,7 +64,8 @@ static bool     error = false;
 static bool     limits = true;         // false for jogs
 static long     target = 0;
 static long     startErr = 0;          // |error| when the move started (runaway check)
-static long     homeStart = 0;         // count when homing started (direction check)
+static long     homeStart = 0;         // count when this homing try started (direction check)
+static int      homeStep = 0;          // 0 first try up, 1 backing off down, 2 second try up
 static int      dir = 0;               // +1 down, -1 up, 0 stopped
 static uint32_t runStart = 0;
 static uint32_t faultSince = 0;
@@ -108,9 +113,10 @@ void motorHome(uint32_t now) {
   error = false;
   homed = false;
   homeStart = count();
+  homeStep = 0;
   mode = M_HOMING;
-  Serial.println("homing: driving up slowly to the folded end stop...");
-  drive(-1, SLOW_PCT, now);
+  Serial.println("homing: driving UP to the folded end stop... (the nut should rise, ribs folding down)");
+  drive(-1, HOME_PCT, now);
 }
 
 bool motorGoTo(float s, uint32_t now) {
@@ -148,16 +154,37 @@ void motorUpdate(uint32_t now) {
   bool isStalled = stalled(now, runStart, edge, START_GRACE, STALL_MS);
 
   if (mode == M_HOMING) {
-    // At the folded end the screw jams: a stall (or the driver's overcurrent FAULT) is how we find s = 0.
-    if (isStalled || (faultSince && now - faultSince > FAULT_HOLD_MS)) {
+    bool atEnd = isStalled || (faultSince && now - faultSince > FAULT_HOLD_MS);
+    if (homeStep == 1) {                       // backing off down for a moment, then try up again
+      if (atEnd || now - runStart > BACKOFF_MS) {
+        motorStop(nullptr);
+        mode = M_HOMING; homeStep = 2; homeStart = count();
+        Serial.println("homing: trying UP again");
+        drive(-1, HOME_PCT, now);
+      }
+      return;
+    }
+    if (atEnd) {
+      // At the folded end the screw jams: a stall (or the driver's overcurrent FAULT) is how we find s = 0.
       long moved = count() - homeStart;
       motorStop(nullptr);
-      // Driving up should make the count go DOWN. If it went up, the encoder is wired/defined the other way: flip it.
-      if (moved > 500) { encSign = -encSign; Serial.println("homing: encoder counted the wrong way - flipped it (set ENC sign in code if this repeats)"); }
-      else if (moved > -500) Serial.println("homing: hardly moved - was it already folded? (direction not checked)");
+      if (labs(moved) < MIN_HOME_MOVE) {
+        // Barely moved: either already folded, or it couldn't start. Never trust that as "folded" -
+        // back off down a little and try once more, so the second try always has some travel to measure.
+        if (homeStep == 0) {
+          Serial.printf("homing: hardly moved (%ld counts) - backing off down and trying again\n", moved);
+          mode = M_HOMING; homeStep = 1;
+          drive(+1, HOME_PCT, now);
+          return;
+        }
+        fail("homing: the motor won't travel UP. If the nut moved DOWN instead, swap DOWN_PH at the top of motor.cpp");
+        return;
+      }
+      // Going up should make the count go DOWN. If it went up, the encoder counts the other way here: flip it.
+      if (moved > 0) { encSign = -encSign; Serial.printf("homing: encoder counted the wrong way - flipped it (now %d)\n", encSign); }
       setCount(0);
       homed = true;
-      Serial.println("homing: done, folded = 0 mm. Backing off to the soft limit.");
+      Serial.printf("homing: done after %ld counts up. Folded = 0 mm. Backing off to the soft limit.\n", labs(moved));
       motorGoTo(S_FOLDED + SOFT_MM, now);
     } else if (now - runStart > MAX_RUN_MS) fail("homing took too long - is the motor turning? (try j -2)");
     return;
