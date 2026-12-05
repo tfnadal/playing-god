@@ -15,7 +15,7 @@ void  motorBegin();                        // pins + loads the saved positions f
 void  motorUpdate(uint32_t now);           // call every loop: runs moves and all the safety checks
 
 void  motorJog(int dir, uint32_t now);     // +1 down / -1 up. Keeps running until motorStop(). No limits (that's how
-                                           // you find them), but the stall / FAULT stops still apply
+                                           // you find them); the FAULT stop and timeout still apply
 void  motorSetHere(NamedPos p);            // save the current position as folded (sets 0), open or inside-out
 bool  motorGoTo(NamedPos p, uint32_t now); // false if not set up yet ("h" first) or in error
 bool  motorGoToMm(float s, uint32_t now);  // s = mm down from folded, kept between folded and inside-out
@@ -24,6 +24,6 @@ void  motorStop(const char *why);          // stop now and sleep the driver (the
 bool  motorHomed();                        // folded position known (set with "h", or restored after a clean stop)
 bool  motorBusy();                         // moving or jogging
 bool  motorAtTarget();                     // stopped at the last target, no error
-bool  motorError();                        // a stall / fault / timeout stopped it. Cleared by the next command
+bool  motorError();                        // a fault / timeout / runaway stopped it. Cleared by the next command
 float motorPos();                          // current s in mm (approximate: counts -> mm from STROKE_COUNTS)
 void  motorPrintStatus();

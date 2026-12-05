@@ -4,8 +4,9 @@
 // inside DEADBAND. No PID: the lead screw is self-locking, so once stopped it stays put, and a small overshoot
 // doesn't matter for an umbrella. Everything is in encoder counts, measured from folded (0).
 //
-// Safety, checked every loop while driving (each prints why it stopped):
-//   stall   - no encoder edge for STALL_MS (jammed, friction, or the encoder unplugged)
+// Safety, checked every loop while driving (each prints why it stopped). There is NO software stall check: gaps in
+// the encoder signal made it trip constantly (5 Dec). At an end stop the driver's own current limit protects the
+// motor; releasing the arrow (or the timeout) stops it.
 //   FAULT   - driver FAULT pin held low for FAULT_HOLD_MS (overcurrent, overheating, supply dip)
 //   timeout - one move running longer than MAX_RUN_MS
 //   runaway - the distance to the target growing instead of shrinking (direction or encoder sign wrong)
@@ -13,7 +14,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include "motor.h"
-#include "umbrella_logic.h"   // sToCounts, countsToS, alphaFromS, stalled, S_* positions
+#include "umbrella_logic.h"   // sToCounts, countsToS, alphaFromS
 
 // ================= SETTINGS =================
 static const int PIN_EN = 6, PIN_PH = 7, PIN_SLEEP = 21, PIN_FAULT = 4, PIN_CS = 10, PIN_ENC_A = 1, PIN_ENC_B = 2;
@@ -30,8 +31,6 @@ static const int   SLOW_PCT      = 45;      // PWM % for the last SLOW_ZONE coun
 static const long  SLOW_ZONE     = 1300;    // ~1.5 mm
 static const long  DEADBAND      = 90;      // ~0.1 mm: "arrived"
 
-static const uint32_t STALL_MS      = 300;    // no encoder edge this long while driving = stalled
-static const uint32_t START_GRACE   = 250;    // ...ignored for this long after starting, so the motor can spin up
 static const uint32_t FAULT_GRACE   = 5;      // ignore FAULT this long after waking the driver (~1 ms wake-up)
 static const uint32_t FAULT_HOLD_MS = 20;     // FAULT must stay low this long (short blips = PWM noise, ignored)
 static const uint32_t MAX_RUN_MS    = 20000;  // no single move should take this long
@@ -41,9 +40,8 @@ static const bool     RESTORE_POSITION = true;   // after a power cycle, carry o
 // ================= ENCODER =================
 // Interrupt on every edge of A and B = 4 counts per pulse.
 static volatile long     enc = 0;
-static volatile uint32_t lastEdgeMs = 0;
-static void IRAM_ATTR onA() { enc += (digitalRead(PIN_ENC_A) == digitalRead(PIN_ENC_B)) ? 1 : -1; lastEdgeMs = millis(); }
-static void IRAM_ATTR onB() { enc += (digitalRead(PIN_ENC_A) != digitalRead(PIN_ENC_B)) ? 1 : -1; lastEdgeMs = millis(); }
+static void IRAM_ATTR onA() { enc += (digitalRead(PIN_ENC_A) == digitalRead(PIN_ENC_B)) ? 1 : -1; }
+static void IRAM_ATTR onB() { enc += (digitalRead(PIN_ENC_A) != digitalRead(PIN_ENC_B)) ? 1 : -1; }
 static long count() { noInterrupts(); long c = enc; interrupts(); return c * ENC_SIGN; }
 static void setCount(long c) { noInterrupts(); enc = c * ENC_SIGN; interrupts(); }
 
@@ -73,9 +71,8 @@ static Preferences prefs;
 static float amps() { return analogReadMilliVolts(PIN_CS) * 2 / 1100.0f; }   // 1.1 V/A through the 10k/10k divider
 
 static void drive(int d, int pct, uint32_t now) {
-  if (d != dir) {                       // (re)starting: reset the stall and fault timers
+  if (d != dir) {                       // (re)starting: reset the timeout and fault timers
     runStart = now;
-    noInterrupts(); lastEdgeMs = now; interrupts();
     faultSince = 0;
   }
   dir = d;
@@ -182,12 +179,10 @@ void motorUpdate(uint32_t now) {
   if (mode == M_IDLE) return;
 
   // ---- safety (jogs and moves) ----
-  noInterrupts(); uint32_t edge = lastEdgeMs; interrupts();
   bool faultLow = digitalRead(PIN_FAULT) == LOW && now - runStart > FAULT_GRACE;
   if (faultLow && !faultSince) faultSince = now;
   if (!faultLow) faultSince = 0;
   if (faultSince && now - faultSince > FAULT_HOLD_MS)   { fail("driver FAULT (overcurrent / overheating / supply dip)"); return; }
-  if (stalled(now, runStart, edge, START_GRACE, STALL_MS)) { fail("stalled - at an end stop, friction, or encoder not counting"); return; }
   if (now - runStart > MAX_RUN_MS)                      { fail("ran too long"); return; }
   if (mode == M_JOGGING) return;        // jogs run until the arrow is released (main.cpp calls motorStop)
 
