@@ -108,7 +108,11 @@ void updateLink(uint32_t now) {
   char buf[MSG_MAX_LEN];
   while (linkReceive(buf, sizeof buf)) {
     PanelState st;
-    if (!parsePanel(buf, &st)) continue;      // someone else's ESP-NOW traffic, or garbled: ignore
+    if (!parsePanel(buf, &st)) {              // someone else's ESP-NOW traffic, or garbled: ignore
+      Serial.printf("RX ignored: %s\n", buf);
+      continue;
+    }
+    Serial.printf("RX %s%s\n", buf, usePanel ? "" : "  (LOCAL mode - not used)");   // every panel message, heartbeats too
     lastPanelMs = now;
     if (!panelOk) { panelOk = true; Serial.println("link: panel connected"); }
     if (!usePanel) continue;
