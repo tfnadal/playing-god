@@ -9,16 +9,21 @@ code/
   unit-tests/        PC tests for lib/gizmo_logic:  pio test -e native
   hardware-tests/    small test programs, one per part of the hardware
   docs/              mechanism notes and an old schematic
-  umbrella/          FINAL program for the umbrella board (phase 2: LEDs; motor and Wi-Fi to come)
+  umbrella/          FINAL program for the umbrella board (phase 3: LEDs + motor; Wi-Fi to come)
   (coming next: panel/, bela/ - the final programs for the other two boards)
 ```
 
 ## umbrella/
 
-Phase 2 = LEDs only, weather set by hand over serial (`?` lists the commands):
-`s` / `s 45` sun, `r 3` rain zone, `b` rainbow, `w` lightning, `0` all off, `show sun|rain|rainbow|off|auto` (one
-animation on every connected panel, for building animations on one panel), `t` colour test, `i` identify,
-`m 0-255` brightness, `p` status. Connected panels: `PANEL_CONNECTED` at the top of `src/leds.cpp`.
+Phase 3 = LEDs + motor, weather set by hand over serial (`?` lists the commands):
+
+- Weather: `s` / `s 45` sun, `r 3` rain zone, `b` rainbow, `w` wind (lightning + flip), `light` lightning only, `0` all off.
+- Motor: `h` home, `o` open, `u` inside-out, `f` fold, `g 15` go to 15 mm, `j 2` / `j -2` jog (no limits), `x` stop.
+- LEDs: `show sun|rain|rainbow|off|auto` (one animation on every connected panel), `t` colour test, `i` identify,
+  `m 0-255` brightness. `p` status.
+
+Files: `src/main.cpp` (commands, wind sequence, idle fold), `src/leds.cpp` (animations; connected panels in
+`PANEL_CONNECTED`), `src/motor.cpp` (homing, moves, safety stops).
 
 ## hardware-tests/
 
