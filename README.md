@@ -6,17 +6,19 @@ project: open that folder in VS Code, or `cd` into it and run `pio run -t upload
 ```
 code/
   lib/gizmo_logic/   shared pure logic used by both ESPs (messages, sun/rain/wind, motor maths, LED colours)
+  lib/gizmo_link/    ESP-NOW link used by both ESPs (broadcast, fixed channel 1)
   unit-tests/        PC tests for lib/gizmo_logic:  pio test -e native
   hardware-tests/    small test programs, one per part of the hardware
   docs/              mechanism notes and an old schematic
-  umbrella/          FINAL program for the umbrella board (phase 3: LEDs + motor; Wi-Fi to come)
-  panel/             FINAL program for the control panel (phase 4: inputs -> message over serial; ESP-NOW next)
+  umbrella/          FINAL program for the umbrella board (LEDs + motor + panel link) - COM5
+  panel/             FINAL program for the control panel (inputs -> ESP-NOW) - COM10
   (coming later: bela/)
 ```
 
 ## umbrella/
 
-Phase 3 = LEDs + motor, weather set by hand over serial (`?` lists the commands):
+LEDs + motor, driven by the panel over ESP-NOW. Typing a weather command switches to LOCAL mode (panel ignored)
+until `panel`. Panel silent for 3 s = idle. `?` lists the commands:
 
 - Weather: `s` / `s 45` sun, `r 3` rain zone, `b` rainbow, `w` wind (lightning + flip), `light` lightning only, `0` all off.
 - Motor: hold UP/DOWN arrow to jog; `h` = folded here (sets 0), `o` = open here, `u` = inside-out here (saved in flash);
@@ -29,7 +31,7 @@ Files: `src/main.cpp` (commands, wind sequence, idle fold), `src/leds.cpp` (anim
 
 ## panel/
 
-Phase 4 = inputs -> `P sun=.. zone=.. wind=..` printed on every change (and sent silently once a second).
+Inputs -> `P sun=.. zone=.. wind=..` sent over ESP-NOW on every change and once a second (changes also printed).
 Sun = % brighter than the room (ambient measured at boot, `c` to redo). Rain = knob angle, zones 1-8, wrapping
 every turn (20 clicks). Wind = blow held at 50 % of the `t` calibration for 0.5 s: candle out until the umbrella
 says `WIND RETURN` (fade up) / `WIND DONE` (lit) - type those to test, timeouts relight it anyway.

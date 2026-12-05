@@ -1,5 +1,6 @@
 // Gizmo - UMBRELLA board (SparkFun ESP32-S3 Thing Plus).
-// Phase 3: LEDs + motor. The weather is set by hand over serial; phase 5 replaces that with the panel's messages.
+// Phase 5: LEDs + motor, driven by the control panel over ESP-NOW ("P sun=.. zone=.. wind=..").
+// Typing a weather command (s, r, b, 0) switches to LOCAL mode and ignores the panel until you type "panel".
 //
 // Serial commands (type + Enter):
 //   WEATHER  s          sun on/off (at SUN_TEST_PCT)     s 45   sun at 45 %
@@ -13,6 +14,7 @@
 //   First time: jog to folded, h; jog to open, o; jog to inside-out, u. After that only h when the position is lost.
 //   LEDS     show sun | show rain | show rainbow | show off | show auto     t colour test   i identify
 //            m 0-255    master brightness
+//   LINK     panel      listen to the panel again (after a local weather command)
 //   p status    ? this list
 
 #include <Arduino.h>
@@ -20,6 +22,8 @@
 #include "motor.h"
 #include "umbrella_logic.h"
 #include "panel_logic.h"     // sunActive()
+#include "protocol.h"
+#include "gizmo_link.h"
 
 // ---------- settings ----------
 const int      SUN_TEST_PCT  = 80;            // "s" with no number
@@ -29,11 +33,21 @@ const uint32_t WIND_HOLD_MS  = 1000;          // time held inside-out
 const bool     AUTO_FOLD     = true;          // fold closed after IDLE_FOLD_MS of idle, open again on the next input
 const uint32_t IDLE_FOLD_MS  = 10UL * 60 * 1000;   // 10 minutes
 const float    FOLDED_BELOW  = 5.0;           // s under this (mm) counts as "folded" when deciding to reopen
+const uint32_t LINK_TIMEOUT_MS = 3000;        // no panel message this long (3 missed heartbeats) = panel lost -> idle
 
-// ---------- inputs (set by hand for now, from the panel in phase 5) ----------
+// ---------- inputs (from the panel, or typed by hand in LOCAL mode) ----------
 int  sunPct = 0;
 int  zone   = 1;
 bool sunOn  = false;
+
+// link
+bool     usePanel   = true;                   // false after a local weather command, until "panel"
+bool     panelOk    = false;                  // heard from the panel recently
+uint32_t lastPanelMs = 0;
+bool     lastWind   = false;                  // for the wind 0 -> 1 edge
+
+// One-off events go to the panel a few times (broadcast has no acks); the panel ignores repeats.
+void tellPanel(const char *msg) { linkSendRepeat(msg); Serial.printf("TX %s\n", msg); }
 
 Weather  weather = WEATHER_IDLE;
 WindSeq  wind;
@@ -48,7 +62,11 @@ void applyWeather() {
 
 void startWind(uint32_t now) {
   ledsLightning(now);                         // lightning always plays...
-  if (!motorHomed()) { Serial.println("wind: lightning only - motor not homed (h)"); return; }
+  if (!motorHomed()) {                         // can't move: say DONE straight away so the candle relights
+    Serial.println("wind: lightning only - motor position unknown (jog to folded, h)");
+    tellPanel(MSG_WIND_DONE);
+    return;
+  }
   if (wind.step != WIND_IDLE) { Serial.println("wind: already running - ignored"); return; }
   windSeqUpdate(wind, true, false, now, WIND_HOLD_MS);   // IDLE -> UP (returns WEV_START)
   Serial.println("WIND START");
@@ -60,12 +78,13 @@ void updateWind(uint32_t now) {
   if (wind.step == WIND_IDLE) return;
   if (motorError()) {                         // stall / fault mid-sequence: give up (candle must still relight)
     windSeqAbort(wind);
-    Serial.println("WIND DONE (aborted - motor error)");   // phase 5: also sent to the panel
+    Serial.println("wind aborted - motor error");
+    tellPanel(MSG_WIND_DONE);                 // the candle must still relight
     return;
   }
   WindEvent e = windSeqUpdate(wind, false, motorAtTarget(), now, WIND_HOLD_MS);
-  if (e == WEV_RETURN) { Serial.println("WIND RETURN"); motorGoTo(POS_OPEN, now); }   // phase 5: sent to the panel
-  if (e == WEV_DONE)   Serial.println("WIND DONE");
+  if (e == WEV_RETURN) { tellPanel(MSG_WIND_RETURN); motorGoTo(POS_OPEN, now); }   // candle starts relighting
+  if (e == WEV_DONE)   tellPanel(MSG_WIND_DONE);                                       // candle fully lit
 }
 
 // Fold away after a long idle, open again when something happens. Only once homed, and never mid-move or mid-wind.
@@ -83,22 +102,51 @@ void updateIdleFold(uint32_t now) {
   }
 }
 
+// ================= LINK =================
+// Everything from the panel arrives here. Only well-formed panel messages are used (protocol.h is strict).
+void updateLink(uint32_t now) {
+  char buf[MSG_MAX_LEN];
+  while (linkReceive(buf, sizeof buf)) {
+    PanelState st;
+    if (!parsePanel(buf, &st)) continue;      // someone else's ESP-NOW traffic, or garbled: ignore
+    lastPanelMs = now;
+    if (!panelOk) { panelOk = true; Serial.println("link: panel connected"); }
+    if (!usePanel) continue;
+    if (st.sun != sunPct || st.zone != zone) { sunPct = st.sun; zone = st.zone; applyWeather(); }
+    if (risingEdge(st.wind, lastWind)) startWind(now);   // only the change 0 -> 1, never a repeated heartbeat
+  }
+  // Panel gone quiet: go idle (LEDs off), so the umbrella never sits showing old weather forever.
+  if (panelOk && linkLost(now, lastPanelMs, LINK_TIMEOUT_MS)) {
+    panelOk = false;
+    lastWind = false;                         // so its first wind=1 after coming back counts as a new blow
+    Serial.println("link: panel LOST - going idle");
+    if (usePanel) { sunPct = 0; zone = 1; applyWeather(); }
+  }
+}
+
+void setLocal() {                             // a weather command typed by hand: stop listening to the panel
+  if (usePanel) Serial.println("LOCAL mode: panel ignored until you type panel");
+  usePanel = false;
+}
+
 void help() {
   Serial.println("weather: s | s 45   r 3   b   w (wind)   light   0");
   Serial.println("motor:   hold UP/DOWN arrow to jog   h = folded here   o = open here   u = inside-out here");
   Serial.println("         go f | go o | go u   g 15 (mm)   x stop");
   Serial.println("leds:    show sun|rain|rainbow|off|auto   t colours   i identify   m 0-255     p status");
+  Serial.println("link:    panel (listen to the panel again after a local weather command)");
 }
 
 void command(String s) {
   s.trim();
   if (s == "") return;
   uint32_t now = millis();
-  if (s == "s")                 { sunPct = sunPct ? 0 : SUN_TEST_PCT; applyWeather(); }
-  else if (s.startsWith("s "))  { sunPct = constrain(s.substring(2).toInt(), 0L, 100L); applyWeather(); }
-  else if (s.startsWith("r"))   { int z = s.substring(1).toInt(); if (z >= 1 && z <= 8) { zone = z; applyWeather(); } else Serial.println("rain zone is 1-8, e.g. r 3"); }
-  else if (s == "b")            { sunPct = SUN_TEST_PCT; zone = 5; applyWeather(); }
-  else if (s == "0")            { sunPct = 0; zone = 1; applyWeather(); }
+  if (s == "s")                 { setLocal(); sunPct = sunPct ? 0 : SUN_TEST_PCT; applyWeather(); }
+  else if (s.startsWith("s "))  { setLocal(); sunPct = constrain(s.substring(2).toInt(), 0L, 100L); applyWeather(); }
+  else if (s.startsWith("r"))   { int z = s.substring(1).toInt(); if (z >= 1 && z <= 8) { setLocal(); zone = z; applyWeather(); } else Serial.println("rain zone is 1-8, e.g. r 3"); }
+  else if (s == "b")            { setLocal(); sunPct = SUN_TEST_PCT; zone = 5; applyWeather(); }
+  else if (s == "0")            { setLocal(); sunPct = 0; zone = 1; applyWeather(); }
+  else if (s == "panel")        { usePanel = true; Serial.println("listening to the panel"); }
   else if (s == "w")            startWind(now);
   else if (s == "light")        ledsLightning(now);
   else if (s == "h")            motorSetHere(POS_FOLDED);
@@ -121,6 +169,8 @@ void command(String s) {
   else { help(); return; }
   ledsPrintStatus();                          // every command shows the result
   motorPrintStatus();
+  Serial.printf("link: %s, %s, %lu received, %lu dropped\n", usePanel ? "PANEL mode" : "LOCAL mode",
+                panelOk ? "panel connected" : "no panel", (unsigned long)linkRxCount(), (unsigned long)linkDropCount());
 }
 
 // Arrow keys: a terminal sends ESC [ A (up) / ESC [ B (down) straight away and repeats them while held
@@ -160,14 +210,16 @@ void setup() {
   ledsBegin();
   motorBegin();
   windSeqInit(wind);
+  linkBegin();
   applyWeather();
-  Serial.println("\nGizmo umbrella - phase 3 (LEDs + motor). Everything starts OFF (idle).");
+  Serial.println("\nGizmo umbrella - phase 5 (LEDs + motor + panel link). Everything starts OFF (idle).");
   help();
 }
 
 void loop() {
   uint32_t now = millis();
   readSerial();
+  updateLink(now);
   if (keyDir && !keyHeld()) { keyDir = 0; motorStop("arrow released"); }   // jog ends when the key is let go
   motorUpdate(now);
   updateWind(now);

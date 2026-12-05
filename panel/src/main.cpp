@@ -1,5 +1,5 @@
-// Gizmo - CONTROL PANEL (Seeed XIAO ESP32-S3). Phase 4: inputs -> panel state message, printed over USB serial.
-// Phase 5 sends the same message over ESP-NOW and receives "WIND RETURN" / "WIND DONE" from the umbrella.
+// Gizmo - CONTROL PANEL (Seeed XIAO ESP32-S3). Phase 5: inputs -> panel state message, sent to the umbrella over
+// ESP-NOW (and printed on USB serial). "WIND RETURN" / "WIND DONE" come back from the umbrella to relight the candle.
 //
 //   MAX4466 mic      OUT -> D0      blow = WIND (candle goes out)
 //   TEMT6000         SIG -> D1      light above the room's ambient = SUN %
@@ -10,7 +10,7 @@
 //
 // Serial commands (type + Enter):
 //   p  status            c  ambient light = now (sun 0 %)      t  30 s mic test + calibration (saved in flash)
-//   WIND RETURN / WIND DONE   pretend the umbrella sent it (until phase 5 does it for real)
+//   WIND RETURN / WIND DONE   pretend the umbrella sent it (to test the candle without the umbrella)
 //   OVERRIDES for testing without touching the panel:  s 45 / s (sun back to sensor)   r 5 / r (zone back to knob)
 //                                                      w   fake a blow
 //   DEBUG    d  raw values every 250 ms   m  mic CSV   x  raw ADC dump   l  candle LED test (off / on / normal)
@@ -19,6 +19,7 @@
 #include "mic.h"
 #include "panel_logic.h"
 #include "protocol.h"
+#include "gizmo_link.h"
 
 // ================= SETTINGS =================
 const int LIGHT_PIN = D1, ENC_A_PIN = D2, ENC_B_PIN = D4, LED_PIN = D3;
@@ -95,20 +96,21 @@ int readZone() {
 }
 
 // ================= UMBRELLA MESSAGES =================
-// Phase 5 calls this from the ESP-NOW receive; for now typing the message does the same.
+// From the umbrella over ESP-NOW (updateLink), or typed by hand. Repeats are harmless: the candle ignores them.
 void onUmbrellaMsg(UmbrellaMsg m, uint32_t now) {
   if (m == UMSG_WIND_RETURN) { candleOnReturn(candle, now); Serial.println("got WIND RETURN: candle relighting"); }
   if (m == UMSG_WIND_DONE)   { candleOnDone(candle, now);   Serial.println("got WIND DONE: candle lit, wind off"); }
 }
 
 // ================= SEND =================
-// Phase 5 adds the ESP-NOW send here. Sends on any change (sun only past SUN_SEND_STEP) and on the heartbeat.
+// Sends on any change (sun only past SUN_SEND_STEP) and on the heartbeat, so a lost packet is fixed within 1 s.
 void sendState(const PanelState &s, uint32_t now) {
   bool changed = s.zone != sent.zone || s.wind != sent.wind || abs(s.sun - sent.sun) >= SUN_SEND_STEP;
   if (!changed && now - lastSendMs < HEARTBEAT_MS) return;
   char msg[MSG_MAX_LEN];
   if (!formatPanel(s, msg, sizeof msg)) return;              // out of range: never send a bad message
   lastSendMs = now;
+  linkSend(msg);
   if (changed) Serial.printf("TX %s\n", msg);                  // heartbeats are sent silently (p shows them)
   sent = s;
 }
@@ -120,6 +122,7 @@ void printStatus() {
                 sent.sun, lightRaw, ambient, sunOverride >= 0 ? " [override]" : "",
                 sent.zone, zoneOverride >= 0 ? " [override]" : "", sent.wind ? "ON" : "off", C[candle.state], windPct);
   micPrintCalibration();
+  Serial.printf("link: %lu received, %lu dropped\n", (unsigned long)linkRxCount(), (unsigned long)linkDropCount());
 }
 
 void command(String s, uint32_t now) {
@@ -140,6 +143,18 @@ void command(String s, uint32_t now) {
   else if (s == "x")           micRawDump();
   else if (s == "l")           { ledTest = (ledTest + 1) % 3; Serial.printf("candle LED test: %s\n", ledTest == 0 ? "normal" : ledTest == 1 ? "forced off" : "forced on"); }
   else Serial.println("p status  c ambient  t mic cal  s 45|s  r 5|r  w blow  WIND RETURN|WIND DONE  d m x l debug");
+}
+
+void updateLink(uint32_t now) {
+  char buf[MSG_MAX_LEN];
+  while (linkReceive(buf, sizeof buf)) {
+    UmbrellaMsg m = parseUmbrellaMsg(buf);
+    if (m == UMSG_NONE) continue;                            // anything else (other boards' traffic) is ignored
+    static UmbrellaMsg last = UMSG_NONE; static uint32_t lastMs = 0;
+    if (m == last && now - lastMs < 500) continue;           // the umbrella sends each event 3x: print it once
+    last = m; lastMs = now;
+    onUmbrellaMsg(m, now);
+  }
 }
 
 void readSerial(uint32_t now) {
@@ -166,7 +181,8 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(ENC_B_PIN), onEnc, CHANGE);
   blowInit(blow);
   candleInit(candle, millis());
-  Serial.println("\nGizmo control panel - phase 4. Keep the light sensor in normal room light for 1 s...");
+  linkBegin();
+  Serial.println("\nGizmo control panel - phase 5. Keep the light sensor in normal room light for 1 s...");
   calibrateAmbient();
   Serial.println("knob position now = start of zone 1. Commands: p c t  s 45  r 5  w  WIND RETURN  WIND DONE  d m x l");
   micPrintCalibration();
@@ -175,6 +191,7 @@ void setup() {
 void loop() {
   uint32_t now = millis();
   readSerial(now);
+  updateLink(now);
 
   // wind: one mic window (~50 ms) per loop, smoothed, then the blow detector (held BLOW_PCT for BLOW_MS)
   float lvl = micLevelPct();

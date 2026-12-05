@@ -1,0 +1,7 @@
+{
+  "name": "gizmo_link",
+  "version": "0.1.0",
+  "description": "ESP-NOW text link between the Gizmo panel and umbrella (ESP32 only, not part of the PC tests)",
+  "frameworks": "arduino",
+  "platforms": "espressif32"
+}
