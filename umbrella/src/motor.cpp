@@ -26,10 +26,16 @@ static const long  DEFAULT_OPEN   = 19521;  // used until you set "o" (= 22.28 m
 static const long  DEFAULT_INSIDE = 29562;  // used until you set "u" (0.5 mm inside the measured end)
 
 static const int   JOG_PCT       = 60;      // PWM % while holding an arrow (60 % worked in the Phase 0 test)
-static const int   MOVE_PCT      = 70;      // PWM % for normal moves
-static const int   SLOW_PCT      = 45;      // PWM % for the last SLOW_ZONE counts. Raise if it stalls near targets
-static const long  SLOW_ZONE     = 1300;    // ~1.5 mm
+static const int   MOVE_PCT      = 85;      // PWM % for normal moves (70 % got stuck on friction, 5 Dec)
+static const int   SLOW_PCT      = 65;      // PWM % for the last SLOW_ZONE counts (45 % got stuck). Never below JOG_PCT
+static const long  SLOW_ZONE     = 900;     // ~1 mm
 static const long  DEADBAND      = 90;      // ~0.1 mm: "arrived"
+// Getting stuck: if the count moves less than PROGRESS_COUNTS in PROGRESS_MS during a move...
+static const long     PROGRESS_COUNTS = 50;
+static const uint32_t PROGRESS_MS     = 500;
+static const long     NEAR_TARGET     = 900;   // ...within ~1 mm of the target: call it arrived (it's at an end stop -
+                                               //    positions set by jogging into the stop can't always be re-reached)
+static const int      BOOST_PCT       = 100;   // ...further away: push at full power for the rest of the move
 
 static const uint32_t FAULT_GRACE   = 5;      // ignore FAULT this long after waking the driver (~1 ms wake-up)
 static const uint32_t FAULT_HOLD_MS = 20;     // FAULT must stay low this long (short blips = PWM noise, ignored)
@@ -63,6 +69,10 @@ static bool     error = false;
 static long     posOpen = DEFAULT_OPEN, posInside = DEFAULT_INSIDE;   // counts from folded
 static long     target = 0;
 static long     startErr = 0;          // |error| when the move started (runaway check)
+static bool     arrived = false;       // the last move finished properly (at the target, or at an end stop near it)
+static bool     boosted = false;       // this move got stuck once and now runs at BOOST_PCT
+static long     progressCount = 0;     // count and time of the last real progress during a move
+static uint32_t progressMs = 0;
 static int      dir = 0;               // +1 down, -1 up, 0 stopped
 static uint32_t runStart = 0;
 static uint32_t faultSince = 0;
@@ -131,6 +141,7 @@ void motorBegin() {
 void motorJog(int d, uint32_t now) {
   error = false;
   if (mode == M_IDLE) savePosition(false);
+  arrived = false;                      // a jog never counts as reaching a move's target
   mode = M_JOGGING;
   drive(d, JOG_PCT, now);
 }
@@ -162,9 +173,11 @@ static bool goToCounts(long t, uint32_t now) {
   error = false;
   target = constrain(t, 0L, posInside);  // the folded and inside-out positions are the limits
   long e = target - count();
-  if (labs(e) <= DEADBAND) { if (mode != M_IDLE) motorStop(nullptr); return true; }   // already there
+  if (labs(e) <= DEADBAND) { if (mode != M_IDLE) motorStop(nullptr); arrived = true; return true; }   // already there
   if (mode == M_IDLE) savePosition(false);
   startErr = labs(e);
+  arrived = false; boosted = false;
+  progressCount = count(); progressMs = now;
   mode = M_MOVING;
   drive(e > 0 ? +1 : -1, labs(e) > SLOW_ZONE ? MOVE_PCT : SLOW_PCT, now);
   return true;
@@ -183,20 +196,36 @@ void motorUpdate(uint32_t now) {
   if (faultLow && !faultSince) faultSince = now;
   if (!faultLow) faultSince = 0;
   if (faultSince && now - faultSince > FAULT_HOLD_MS)   { fail("driver FAULT (overcurrent / overheating / supply dip)"); return; }
-  if (now - runStart > MAX_RUN_MS)                      { fail("ran too long"); return; }
+  if (now - runStart > MAX_RUN_MS) {
+    Serial.printf("motor: stuck at count %ld, target %ld\n", count(), target);
+    fail("ran too long"); return;
+  }
   if (mode == M_JOGGING) return;        // jogs run until the arrow is released (main.cpp calls motorStop)
 
   // ---- moves ----
   long e = target - count();
   if (labs(e) > startErr + RUNAWAY) { fail("moving AWAY from the target - swap DOWN_PH, or flip ENC_SIGN"); return; }
-  if (labs(e) <= DEADBAND || (e > 0) != (dir > 0)) { motorStop(nullptr); return; }   // arrived, or just went past
-  drive(dir, labs(e) <= SLOW_ZONE ? SLOW_PCT : MOVE_PCT, now);                        // slow down near the target
+  if (labs(e) <= DEADBAND || (e > 0) != (dir > 0)) { motorStop(nullptr); arrived = true; return; }   // arrived, or just went past
+
+  // Progress check (NOT a stall stop - it never gives up, so encoder hiccups can't cause false errors):
+  long c = count();
+  if (labs(c - progressCount) >= PROGRESS_COUNTS) { progressCount = c; progressMs = now; }
+  else if (now - progressMs > PROGRESS_MS) {
+    if (labs(e) <= NEAR_TARGET) {                   // stuck right next to the target = at the end stop: done
+      Serial.printf("motor: stopped %ld counts short of the target (end stop) - counts as arrived\n", labs(e));
+      motorStop(nullptr); arrived = true; return;
+    }
+    if (!boosted) { boosted = true; Serial.printf("motor: struggling at count %ld - boosting to %d %%\n", c, BOOST_PCT); }
+    progressMs = now;                               // give the boost time to work before checking again
+  }
+  int pct = boosted ? BOOST_PCT : labs(e) <= SLOW_ZONE ? SLOW_PCT : MOVE_PCT;     // slow down near the target
+  drive(dir, pct, now);
 }
 
 bool  motorHomed()    { return homed; }
 bool  motorBusy()     { return mode != M_IDLE; }
 bool  motorError()    { return error; }
-bool  motorAtTarget() { return mode == M_IDLE && !error && labs(target - count()) <= DEADBAND * 3; }
+bool  motorAtTarget() { return mode == M_IDLE && !error && arrived; }   // includes "stopped at the end stop near it"
 float motorPos()      { return countsToS(count(), STROKE_COUNTS); }
 
 void motorPrintStatus() {
