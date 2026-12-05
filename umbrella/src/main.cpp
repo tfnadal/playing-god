@@ -15,6 +15,7 @@
 //   LEDS     show sun | show rain | show rainbow | show off | show auto     t colour test   i identify
 //            m 0-255    master brightness
 //   LINK     panel      listen to the panel again (after a local weather command)
+//   SOUND    thunder    send WIND to the Bela only (every Bela line is echoed on USB as "BELA ...")
 //   p status    ? this list
 
 #include <Arduino.h>
@@ -24,6 +25,7 @@
 #include "panel_logic.h"     // sunActive()
 #include "protocol.h"
 #include "gizmo_link.h"
+#include "sound.h"
 
 // ---------- settings ----------
 const int      SUN_TEST_PCT  = 80;            // "s" with no number
@@ -61,7 +63,8 @@ void applyWeather() {
 }
 
 void startWind(uint32_t now) {
-  ledsLightning(now);                         // lightning always plays...
+  ledsLightning(now);                         // lightning and thunder always play...
+  soundWind();
   if (!motorHomed()) {                         // can't move: say DONE straight away so the candle relights
     Serial.println("wind: lightning only - motor position unknown (jog to folded, h)");
     tellPanel(MSG_WIND_DONE);
@@ -138,7 +141,7 @@ void help() {
   Serial.println("motor:   hold UP/DOWN arrow to jog   h = folded here   o = open here   u = inside-out here");
   Serial.println("         go f | go o | go u   g 15 (mm)   x stop");
   Serial.println("leds:    show sun|rain|rainbow|off|auto   t colours   i identify   m 0-255     p status");
-  Serial.println("link:    panel (listen to the panel again after a local weather command)");
+  Serial.println("link:    panel (listen to the panel again after a local weather command)   sound: thunder");
 }
 
 void command(String s) {
@@ -153,6 +156,7 @@ void command(String s) {
   else if (s == "panel")        { usePanel = true; Serial.println("listening to the panel"); }
   else if (s == "w")            startWind(now);
   else if (s == "light")        ledsLightning(now);
+  else if (s == "thunder")      soundWind();
   else if (s == "h")            motorSetHere(POS_FOLDED);
   else if (s == "o")            motorSetHere(POS_OPEN);
   else if (s == "u")            motorSetHere(POS_INSIDE);
@@ -173,6 +177,7 @@ void command(String s) {
   else { help(); return; }
   ledsPrintStatus();                          // every command shows the result
   motorPrintStatus();
+  soundPrintStatus();
   Serial.printf("link: %s, %s, %lu received, %lu dropped\n", usePanel ? "PANEL mode" : "LOCAL mode",
                 panelOk ? "panel connected" : "no panel", (unsigned long)linkRxCount(), (unsigned long)linkDropCount());
 }
@@ -215,6 +220,7 @@ void setup() {
   motorBegin();
   windSeqInit(wind);
   linkBegin();
+  soundBegin();
   applyWeather();
   Serial.println("\nGizmo umbrella - phase 5 (LEDs + motor + panel link). Everything starts OFF (idle).");
   help();
@@ -230,6 +236,7 @@ void loop() {
   updateIdleFold(now);
   ledsSetMotorRunning(motorBusy());           // LEDs drop to the lower current budget while the motor runs
   ledsUpdate(now);
+  soundUpdate(weather, sunOn, sunPct, zone, now);           // Bela follows the same weather as the LEDs
 
   static uint32_t lastPrint = 0;              // position every 250 ms while moving
   if (motorBusy() && now - lastPrint > 250) { lastPrint = now; motorPrintStatus(); }

@@ -26,7 +26,9 @@ until `panel`. Panel silent for 3 s = idle. `?` lists the commands:
 - LEDs: `show sun|rain|rainbow|off|auto` (one animation on every connected panel), `t` colour test, `i` identify,
   `m 0-255` brightness. `p` status.
 
-Files: `src/main.cpp` (commands, wind sequence, idle fold), `src/leds.cpp` (animations; connected panels in
+Sound: every line sent to the Bela (UART GPIO43 TX, 115200) is echoed on USB as `BELA ...`; `thunder` sends WIND only.
+
+Files: `src/main.cpp` (commands, wind sequence, idle fold), `src/sound.cpp` (Bela UART lines), `src/leds.cpp` (animations; connected panels in
 `PANEL_CONNECTED`), `src/motor.cpp` (hand-set limits, moves, safety stops; position saved at every stop so a power cycle keeps it).
 
 ## panel/
