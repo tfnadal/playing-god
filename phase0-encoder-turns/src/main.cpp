@@ -5,18 +5,19 @@
 // HOW TO MEASURE (about 5 minutes)
 //   1. Stick a small tape flag on the lead screw (or coupler) so you can see when it has done a full turn,
 //      and pick a fixed reference next to it (a frame edge, a pen mark).
-//   2. Hold the UP arrow to run the nut up near FOLDED. A 2 mm lead gives ~17 turns over the full stroke, so starting
-//      near folded leaves room for 10 turns (20 mm) before "open" (22 mm) - nowhere near the inside-out jam.
+//   2. Start at one end stop. The screw is Tr8x8 = 8 mm LEAD, so the whole stroke is only ~3-4 turns: measure 1 or 2
+//      exact turns (not 10). Measuring from end stop to end stop also gives the full stroke in counts directly.
 //   3. Type  slow  + Enter, then tap DOWN until the flag lines up with the reference. Type  z  (count = 0).
 //      Always finish on the mark going DOWN, at both ends: the gearbox has some backlash and approaching from the
 //      same side cancels it out.
-//   4. Hold DOWN and count 10 passes of the flag. Stop just before the 10th, then tap DOWN onto the mark.
-//   5. Type  t 10   -> prints counts per turn.  (Optional) measure the nut travel with calipers and type  mm 20.0
-//      -> prints counts per mm and the implied screw lead (should come out at ~2 mm).
+//   4. Hold the arrow and count passes of the flag. Stop just before the last one, then tap onto the mark.
+//   5. Type  t 2  (for 2 turns) -> prints counts per turn.  (Optional) measure the nut travel with calipers and type
+//      mm 16.0  -> prints counts per mm and the implied screw lead (should come out at ~8 mm).
 //   6. Check it: line up the mark, type  go 1  -> drives exactly one turn by the measured value. The flag should come
 //      back to the mark. go 5 for five turns, etc.
 //   Write the counts/turn into the umbrella firmware as ENC_COUNTS_PER_TURN.
 //   Motor: 1:262 gearbox. Rough guess if it has the common 11-pulse encoder: 11 x 4 x 262 = ~11,500 counts per turn.
+//   First measurement (5 Dec): end stop to end stop = 32,551 counts in about 3 turns = ~10,850 per turn.
 //
 // Safety: it stops by itself if the encoder doesn't move for STALL_MS while driving (jam or wiring fault),
 // if the driver pulls FAULT low, or after MAX_RUN_MS (2 min).
@@ -32,7 +33,7 @@ const int      ENC_SIGN    = 1;       // set to -1 if the count goes DOWN while 
 const uint32_t STALL_MS    = 300;     // no encoder change for this long while driving = jammed -> stop
 const uint32_t START_GRACE = 250;     // ...but give the motor this long to start moving first
 const uint32_t MAX_RUN_MS  = 120000;  // safety: stop any run longer than this. Long because the 1:262 gearbox is slow:
-                                      // 10 turns can take well over 30 s. Note the time per turn - it sets the wind timings
+                                      // a long run can take over 30 s. Note the time per turn - it sets the wind timings
 const long     GO_DEADBAND = 5;       // "go": stop within this many counts of the target
 const uint32_t FAULT_GRACE_MS = 5;    // ignore FAULT this long after waking the driver (it needs ~1 ms to start up)
 const uint32_t FAULT_HOLD_MS  = 20;   // FAULT must stay low this long to count. Shorter blips (PWM noise on the weak
@@ -151,7 +152,7 @@ void command(String s) {
   else if (s.startsWith("t ")) {
     float turns = s.substring(2).toFloat();
     long c = count();
-    if (turns <= 0) { Serial.println("usage: t 10"); return; }
+    if (turns <= 0) { Serial.println("usage: t 2  (number of turns since z)"); return; }
     countsPerTurn = lround(labs(c) / turns);
     Serial.printf("RESULT: %ld counts over %.2f turns = %ld counts per output turn\n", labs(c), turns, countsPerTurn);
     if (c < 0) Serial.println("  note: count went negative going down -> set ENC_SIGN = -1 in the umbrella code");
@@ -159,7 +160,7 @@ void command(String s) {
   else if (s.startsWith("mm ")) {
     float mm = s.substring(3).toFloat();
     long c = labs(count());
-    if (mm <= 0 || c == 0) { Serial.println("usage: mm 20.0  (after moving from z)"); return; }
+    if (mm <= 0 || c == 0) { Serial.println("usage: mm 16.0  (nut travel since z)"); return; }
     Serial.printf("RESULT: %.1f counts per mm of nut travel\n", c / mm);
     if (countsPerTurn) Serial.printf("  lead = %.2f mm per turn\n", mm * countsPerTurn / c);
   }
