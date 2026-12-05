@@ -28,7 +28,7 @@ const float    LED_BUDGET_MA   = 800;   // all LEDs together, motor stopped (2 A
 const float    LED_MOVING_MA   = 300;   // all LEDs together, motor running
 const float    MA_PER_CHANNEL  = 20;    // one colour of one LED at full = ~20 mA
 const uint8_t  MAX_WHITE       = 102;   // never-white rule: the "white part" of any colour is held to 40 %
-uint8_t        master          = 160;   // overall brightness 0-255 ("m" command). Lower if it's too bright to look at
+static uint8_t master         = 160;   // overall brightness 0-255 ("m" command). Lower if it's too bright to look at
 
 // Sun: everything pulses together, with a gentle per-seed shimmer on top.
 const uint32_t SUN_PULSE_MS      = 2500;   // one pulse (trough -> peak -> trough). Shorter = more urgent
@@ -48,32 +48,33 @@ const int      FORCE_SUN_PCT     = 80;
 const int      FORCE_ZONE        = 5;
 
 // ================= STATE =================
-Adafruit_NeoPixel panelStrip[NUM_PANELS] = {
+// All 'static' = private to this file, so names like sunPct/zone can't clash with main.cpp's.
+static Adafruit_NeoPixel panelStrip[NUM_PANELS] = {
   {PANEL_LEDS, PANEL_PINS[0], PANEL_COLOUR_ORDER + NEO_KHZ800}, {PANEL_LEDS, PANEL_PINS[1], PANEL_COLOUR_ORDER + NEO_KHZ800},
   {PANEL_LEDS, PANEL_PINS[2], PANEL_COLOUR_ORDER + NEO_KHZ800}, {PANEL_LEDS, PANEL_PINS[3], PANEL_COLOUR_ORDER + NEO_KHZ800},
   {PANEL_LEDS, PANEL_PINS[4], PANEL_COLOUR_ORDER + NEO_KHZ800}, {PANEL_LEDS, PANEL_PINS[5], PANEL_COLOUR_ORDER + NEO_KHZ800},
 };
-Adafruit_NeoPixel baseStrip(BASE_LEDS, BASE_PIN, BASE_COLOUR_ORDER + NEO_KHZ800);
+static Adafruit_NeoPixel baseStrip(BASE_LEDS, BASE_PIN, BASE_COLOUR_ORDER + NEO_KHZ800);
 
-RGB   panelPx[NUM_PANELS][PANEL_LEDS];     // the frame being drawn
-RGB   basePx[BASE_LEDS];
-float seedPhase[NUM_PANELS][PANEL_LEDS];   // random 0-1 per seed: sun shimmer/offset, so seeds don't move in lockstep
-float rainLevel[NUM_PANELS][PANEL_LEDS];   // current brightness of each raindrop (0-1)
-uint8_t rainColour[NUM_PANELS][PANEL_LEDS];
+static RGB   panelPx[NUM_PANELS][PANEL_LEDS];     // the frame being drawn
+static RGB   basePx[BASE_LEDS];
+static float seedPhase[NUM_PANELS][PANEL_LEDS];   // random 0-1 per seed: sun shimmer/offset, so seeds don't move in lockstep
+static float rainLevel[NUM_PANELS][PANEL_LEDS];   // current brightness of each raindrop (0-1)
+static uint8_t rainColour[NUM_PANELS][PANEL_LEDS];
 
-Weather  weather = WEATHER_IDLE;
-int      sunPct = 0, zone = 1;
-int      forced = -1;                      // -1 normal, else an Anim value
-bool     motorRunning = false;
-bool     lightningOn = false;
-uint32_t lightningStart = 0;
-uint32_t lastFrame = 0;
-float    lastScale = 1, lastMa = 0;        // for the status line
+static Weather  weather = WEATHER_IDLE;
+static int      sunPct = 0, zone = 1;
+static int      forced = -1;                      // -1 normal, else an Anim value
+static bool     motorRunning = false;
+static bool     lightningOn = false;
+static uint32_t lightningStart = 0;
+static uint32_t lastFrame = 0;
+static float    lastScale = 1, lastMa = 0;        // for the status line
 
 // ================= ANIMATIONS =================
 // Each draws one panel into panelPx[p].
 
-void drawSun(int p, uint32_t now, int pct) {
+static void drawSun(int p, uint32_t now, int pct) {
   float k = pct / 100.0f;                                   // brightness = sun %
   for (int i = 0; i < PANEL_LEDS; i++) {
     float ph = seedPhase[p][i];
@@ -84,7 +85,7 @@ void drawSun(int p, uint32_t now, int pct) {
   }
 }
 
-void drawRain(int p, int z) {
+static void drawRain(int p, int z) {
   float chance = rainFlashChance(z, FRAME_MS);             // zone table -> chance per seed per frame
   for (int i = 0; i < PANEL_LEDS; i++) {
     rainLevel[p][i] *= RAIN_FADE;
@@ -97,11 +98,11 @@ void drawRain(int p, int z) {
   }
 }
 
-void drawRainbow(int p) {
+static void drawRainbow(int p) {
   for (int i = 0; i < PANEL_LEDS; i++) panelPx[p][i] = rgbScale(rainbowColour(i, PANEL_LEDS), RAINBOW_LEVEL);
 }
 
-void drawBase(uint32_t now) {
+static void drawBase(uint32_t now) {
   float level = 0;
   if (lightningOn) {
     uint32_t e = now - lightningStart;
@@ -113,7 +114,7 @@ void drawBase(uint32_t now) {
 
 // ================= OUTPUT =================
 // Never-white limit + master brightness on every pixel, then one current cap for the whole frame.
-void showFrame() {
+static void showFrame() {
   float sum = 0;                                            // sum of all channel values, connected LEDs only
   for (int p = 0; p < NUM_PANELS; p++) {
     if (!PANEL_CONNECTED[p]) continue;
