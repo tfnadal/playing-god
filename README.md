@@ -45,6 +45,7 @@ Commands (+ Enter): `p` status, `c` ambient, `t` mic calibration, `s 45`/`s` and
 | Folder | Board | What it does |
 |---|---|---|
 | `encoder-turns/` | Umbrella (Thing Plus S3) | Phase 0: encoder counts per screw turn (`z`, `t N`, `mm X`, `go N`, `f` FAULT check) |
+| `motor-jog-100/` | Umbrella (Thing Plus S3) | Hold arrows to run at 100 % (or `pwm 70`), no safety logic; prints speed, current, FAULT - finds mechanical binding |
 | `motor-and-leds/` | Umbrella (Thing Plus S3) | Motor + 7 LED strands together: arrows / 0-100 / `rain` / `sun` / `test` / `id` / `demo` |
 | `control-panel/` | Panel (XIAO S3) | Mic = WIND, encoder = RAIN, TEMT6000 = SUN, candle LED; `t` mic calibration |
 | `mic/` | Panel (XIAO S3) | Mic check: 3 s quiet + 30 s recording, level graph and verdict |
