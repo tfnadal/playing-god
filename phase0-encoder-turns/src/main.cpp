@@ -16,9 +16,10 @@
 //   6. Check it: line up the mark, type  go 1  -> drives exactly one turn by the measured value. The flag should come
 //      back to the mark. go 5 for five turns, etc.
 //   Write the counts/turn into the umbrella firmware as ENC_COUNTS_PER_TURN.
+//   Motor: 1:262 gearbox. Rough guess if it has the common 11-pulse encoder: 11 x 4 x 262 = ~11,500 counts per turn.
 //
 // Safety: it stops by itself if the encoder doesn't move for STALL_MS while driving (jam or wiring fault),
-// if the driver pulls FAULT low, or after MAX_RUN_MS.
+// if the driver pulls FAULT low, or after MAX_RUN_MS (2 min).
 
 #include <Arduino.h>
 
@@ -30,7 +31,8 @@ const int      DOWN_PH     = HIGH;    // PH level that moves the nut down (opens
 const int      ENC_SIGN    = 1;       // set to -1 if the count goes DOWN while the nut moves down
 const uint32_t STALL_MS    = 300;     // no encoder change for this long while driving = jammed -> stop
 const uint32_t START_GRACE = 250;     // ...but give the motor this long to start moving first
-const uint32_t MAX_RUN_MS  = 30000;   // safety: stop any run longer than this
+const uint32_t MAX_RUN_MS  = 120000;  // safety: stop any run longer than this. Long because the 1:262 gearbox is slow:
+                                      // 10 turns can take well over 30 s. Note the time per turn - it sets the wind timings
 const long     GO_DEADBAND = 5;       // "go": stop within this many counts of the target
 
 // ================= PWM (core 2.x and 3.x) =================
