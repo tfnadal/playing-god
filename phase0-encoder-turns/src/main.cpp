@@ -34,6 +34,9 @@ const uint32_t START_GRACE = 250;     // ...but give the motor this long to star
 const uint32_t MAX_RUN_MS  = 120000;  // safety: stop any run longer than this. Long because the 1:262 gearbox is slow:
                                       // 10 turns can take well over 30 s. Note the time per turn - it sets the wind timings
 const long     GO_DEADBAND = 5;       // "go": stop within this many counts of the target
+const uint32_t FAULT_GRACE_MS = 5;    // ignore FAULT this long after waking the driver (it needs ~1 ms to start up)
+const uint32_t FAULT_HOLD_MS  = 20;   // FAULT must stay low this long to count. Shorter blips (PWM noise on the weak
+                                      // internal pull-up, or a supply dip at motor start) are printed but don't stop it
 
 // ================= PWM (core 2.x and 3.x) =================
 const int PWM_TOP = 1023;
@@ -89,7 +92,15 @@ void safetyChecks() {
   if (!dir) return;
   uint32_t now = millis();
   noInterrupts(); uint32_t edge = lastEdgeMs; interrupts();
-  if (digitalRead(PIN_FAULT) == LOW)                          { Serial.println("STOP: driver FAULT"); stopMotor(); }
+  // FAULT: debounced. Print every blip with its timing so the cause can be worked out (see the "f" command).
+  static uint32_t faultSince = 0;
+  bool faultLow = digitalRead(PIN_FAULT) == LOW && now - runStart > FAULT_GRACE_MS;
+  if (faultLow && !faultSince) { faultSince = now; Serial.printf("FAULT went low %lu ms after start (CS %.2f A)\n", now - runStart, amps()); }
+  if (!faultLow && faultSince) { Serial.printf("FAULT blip, lasted %lu ms - ignored\n", now - faultSince); faultSince = 0; }
+  if (faultSince && now - faultSince > FAULT_HOLD_MS) {
+    Serial.println("STOP: driver FAULT held low - real fault: supply dip below ~4.5 V (undervoltage), overcurrent or overheating");
+    faultSince = 0; stopMotor();
+  }
   else if (now - runStart > START_GRACE && now - edge > STALL_MS) {
     Serial.println("STOP: no encoder movement - jammed at an end, or encoder not wired (check yellow/green/blue/black)");
     stopMotor();
@@ -110,10 +121,23 @@ void onArrow(int d) {
   keyDir = d; lastKeyMs = now;
 }
 
+// "f": read FAULT with the motor NOT driving, asleep and awake. Separates a wiring problem from a running problem.
+void faultCheck() {
+  if (dir) stopMotor();
+  int asleep = digitalRead(PIN_FAULT);
+  digitalWrite(PIN_SLEEP, HIGH); delay(10);        // awake, but EN = 0 so the motor doesn't move
+  int awake = digitalRead(PIN_FAULT);
+  digitalWrite(PIN_SLEEP, LOW);
+  Serial.printf("FAULT pin (GPIO%d): asleep %s, awake %s\n", PIN_FAULT, asleep ? "HIGH" : "LOW", awake ? "HIGH" : "LOW");
+  if (!asleep || !awake) Serial.println("  LOW with the motor stopped = wiring: check I-B -> L-O really goes to GPIO4, and no bridge to a GND hole");
+  else                   Serial.println("  both HIGH = wiring is fine. If it still stops while running, it's the supply dipping or real overcurrent");
+}
+
 void help() {
   Serial.println("hold UP/DOWN arrow = run | slow = toggle slow speed | s = stop | z = zero here | p = print");
   Serial.println("t N  = I did N turns -> counts per turn   | mm X = nut moved X mm -> counts per mm + lead");
   Serial.println("go N = drive N turns down (negative = up) using the measured counts per turn");
+  Serial.println("f    = check the FAULT pin with the motor stopped (wiring test)");
 }
 
 void command(String s) {
@@ -121,6 +145,7 @@ void command(String s) {
   if (s == "") return;
   if (s == "s") stopMotor();
   else if (s == "p") printPos();
+  else if (s == "f") faultCheck();
   else if (s == "z") { noInterrupts(); enc = 0; interrupts(); Serial.println("count = 0 (line the flag up with the mark first)"); }
   else if (s == "slow") { slow = !slow; Serial.printf("speed: %s (%d %%)\n", slow ? "slow" : "fast", slow ? SLOW_PCT : FAST_PCT); }
   else if (s.startsWith("t ")) {
