@@ -7,11 +7,11 @@
 //            r 3        rain zone 1-8 (1 = off)         b      rainbow (sun + rain together)
 //            w          WIND: lightning + flip inside-out, hold, back to open (needs homing)
 //            light      lightning only                   0      everything off (idle)
-//   MOTOR    hold UP / DOWN arrow   jog
-//            h   home: run UP until the encoder stops = folded (0)      o   save this position as OPEN
-//            go f / go o / go u     fold (re-homes) / open / inside-out (runs DOWN until the encoder stops)
-//            z   call this position folded without running               x   stop
-//   First time: h, then jog to open and o. Inside-out needs no setting: it's wherever the encoder stops.
+//   MOTOR    hold UP / DOWN arrow   jog (no limits - this is how you find them)
+//            h  this is FOLDED (sets 0)   o  this is OPEN (saved)   u  this is INSIDE-OUT (saved)
+//            go f / go o / go u     go to folded / open / inside-out
+//            g 15       go to about 15 mm down from folded            x  stop
+//   First time: jog to folded, h; jog to open, o; jog to inside-out, u. After that only h when the position is lost.
 //   LEDS     show sun | show rain | show rainbow | show off | show auto
 //            t  colour test on/off (all strands cycle R, G, B)    i  identify on/off (panel n = n green seeds)
 //            m 0-255    master brightness
@@ -83,14 +83,14 @@ void startWind(uint32_t now) {
 void updateWind(uint32_t now) {
   if (wind.step == WIND_IDLE) return;
   if (motorError()) {
-    // Never leave the canopy inside-out: after the first motor error, try ONCE to go back to open.
-    // Only if that fails too, give up - the candle still has to relight.
+    // Never leave the canopy inside-out: after the first motor error, try ONCE to go back to open, gently
+    // (60 % all the way). Only if that fails too, give up - the candle still has to relight.
     if (!windRecovering) {
       windRecovering = true;
-      Serial.println("wind: motor error - trying to return to open");
+      Serial.println("wind: motor error - returning to open gently");
       wind.step = WIND_BACK;
       tellPanel(MSG_WIND_RETURN);
-      motorGoTo(POS_OPEN, now);
+      motorGoTo(POS_OPEN, now, true);
       return;
     }
     windSeqAbort(wind);
@@ -152,8 +152,8 @@ void setLocal() {                             // a weather command typed by hand
 
 void help() {
   Serial.println("weather: s | s 45   r 3   b   w (wind)   light   0");
-  Serial.println("motor:   hold UP/DOWN arrow to jog   h home (runs to folded)   o = open here   z = folded here");
-  Serial.println("         go f | go o | go u (runs to inside-out)   x stop");
+  Serial.println("motor:   hold UP/DOWN arrow to jog   h = folded here   o = open here   u = inside-out here");
+  Serial.println("         go f | go o | go u   g 15 (mm)   x stop");
   Serial.println("leds:    show sun|rain|rainbow|off|auto   t colour test on/off   i identify on/off   m 0-255   p status");
   Serial.println("link:    panel (listen to the panel again after a local weather command)   sound: thunder");
 }
@@ -171,13 +171,13 @@ void command(String s) {
   else if (s == "w")            startWind(now);
   else if (s == "light")        ledsLightning(now);
   else if (s == "thunder")      soundWind();
-  else if (s == "h")            { foldedForIdle = false; motorGoTo(POS_FOLDED, now); }  // home: runs up to folded, sets 0
-  else if (s == "o")            motorSetOpenHere();
-  else if (s == "z")            motorSetFoldedHere();
-  else if (s == "u")            Serial.println("not needed any more: inside-out is wherever the encoder stops (go u)");
+  else if (s == "h")            motorSetHere(POS_FOLDED);
+  else if (s == "o")            motorSetHere(POS_OPEN);
+  else if (s == "u")            motorSetHere(POS_INSIDE);
   else if (s == "go f")         { foldedForIdle = false; motorGoTo(POS_FOLDED, now); }   // manual fold: stays folded
   else if (s == "go o")         { foldedForIdle = false; motorGoTo(POS_OPEN, now); }
   else if (s == "go u")         motorGoTo(POS_INSIDE, now);
+  else if (s.startsWith("g "))  motorGoToMm(s.substring(2).toFloat(), now);
   else if (s == "x")            { if (wind.step != WIND_IDLE) { windSeqAbort(wind); Serial.println("WIND DONE (stopped)"); } motorStop("x"); }
   else if (s == "show sun")     { ledsTest(TEST_OFF); ledsForce(ANIM_SUN); }
   else if (s == "show rain")    { ledsTest(TEST_OFF); ledsForce(ANIM_RAIN); }
