@@ -26,12 +26,12 @@ static const long  STROKE_COUNTS = 30000;   // folded -> inside-out, only used f
 static const long  DEFAULT_OPEN   = 19521;  // used until you set "o" (= 22.28 mm of 34.24 mm x 30000)
 static const long  DEFAULT_INSIDE = 29562;  // used until you set "u" (0.5 mm inside the measured end)
 
-// MORE PWM IS NOT MORE PUSH here (5 Dec): instant starts at 85-100 % pulled a current surge that made the driver
-// cut out over and over (FAULT flicker, speed 0). 40-60 % with a soft start worked. Every start ramps up over RAMP_MS.
+// Soft start matters more than power here (5 Dec): instant starts at 85-100 % pulled a current surge that made the
+// driver cut out over and over (FAULT flicker, speed 0). With a 300 ms ramp, 100 % runs fine. Every start ramps up.
 static const int   JOG_PCT       = 60;      // PWM % while holding an arrow (60 % worked in the Phase 0 test)
-static const int   MOVE_PCT      = 60;      // PWM % for normal moves
-static const int   SLOW_PCT      = 50;      // PWM % for the last SLOW_ZONE counts
-static const uint32_t RAMP_MS    = 150;     // soft start: 0 -> full duty over this long (the old jog test used 100 ms)
+static const int   MOVE_PCT      = 100;      // PWM % for normal moves (full power is fine with the 300 ms soft start, tested 5 Dec)
+static const int   SLOW_PCT      = 60;      // PWM % for the last SLOW_ZONE counts, so it doesn't overshoot open / the stops
+static const uint32_t RAMP_MS    = 300;     // soft start: 0 -> full duty over this long. 300 ms makes 100 % work; instant starts trip the driver
 static const long  SLOW_ZONE     = 900;     // ~1 mm
 static const long  DEADBAND      = 90;      // ~0.1 mm: "arrived"
 // Getting stuck: if the count moves less than PROGRESS_COUNTS in PROGRESS_MS during a move...
@@ -39,7 +39,7 @@ static const long     PROGRESS_COUNTS = 50;
 static const uint32_t PROGRESS_MS     = 500;
 static const long     NEAR_TARGET     = 900;   // ...within ~1 mm of the target: call it arrived (it's at an end stop -
                                                //    positions set by jogging into the stop can't always be re-reached)
-static const int      BOOST_PCT       = 70;    // ...further away: a little more for the rest of the move (NOT 100 %)
+static const int      BOOST_PCT       = 100;   // ...further away: full power for the rest of the move (safe: the soft start only applies at the start)
 
 static const uint32_t FAULT_GRACE   = 5;      // ignore FAULT this long after waking the driver (~1 ms wake-up)
 static const uint32_t FAULT_HOLD_MS = 1000;   // FAULT low this long = real fault. Shorter = current-limit chopping
