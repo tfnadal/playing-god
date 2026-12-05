@@ -12,7 +12,8 @@ enum Weather { WEATHER_IDLE, WEATHER_SUN, WEATHER_RAIN, WEATHER_RAINBOW };
 // Idle = everything off (LEDs and sound).
 Weather weatherMode(bool sunOn, int zone);
 
-// What one panel (0-5, clockwise from panel 1) shows. In the rainbow state: panels 1-2 sun, 3-4 rain, 5-6 rainbow.
+// What one panel (0-5, clockwise from panel 1) shows. In the rainbow state (panel numbers 1-6): rainbow on
+// panels 2 and 5 (opposite each other), sun on 1 and 6, rain on 3 and 4 - sun and rain sit on either side.
 // Out-of-range panel numbers get ANIM_OFF.
 enum Anim { ANIM_OFF, ANIM_SUN, ANIM_RAIN, ANIM_RAINBOW };
 Anim panelAnim(Weather w, int panel);

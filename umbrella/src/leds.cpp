@@ -28,20 +28,20 @@ const float    LED_BUDGET_MA   = 800;   // all LEDs together, motor stopped (2 A
 const float    LED_MOVING_MA   = 300;   // all LEDs together, motor running
 const float    MA_PER_CHANNEL  = 20;    // one colour of one LED at full = ~20 mA
 const uint8_t  MAX_WHITE       = 102;   // never-white rule: the "white part" of any colour is held to 40 %
-static uint8_t master         = 160;   // overall brightness 0-255 ("m" command). Lower if it's too bright to look at
+static uint8_t master         = 167;   // overall brightness 0-255 ("m" command). Lower if it's too bright to look at
 
-// Sun: everything pulses together, with a gentle per-seed shimmer on top.
-const uint32_t SUN_PULSE_MS      = 2500;   // one pulse (trough -> peak -> trough). Shorter = more urgent
-const float    SUN_MIN_LEVEL     = 0.35;   // brightness at the trough of a pulse (0-1), before x sun %
-const float    SUN_PHASE_SPREAD  = 0.08;   // how far out of step seeds are (0 = all identical, 0.2 = clearly rippling)
-const uint32_t SUN_SHIMMER_MS    = 330;    // shimmer speed: one flicker cycle per seed
-const float    SUN_SHIMMER_DEPTH = 0.25;   // shimmer strength (0 = none, 0.5 = strong sparkle)
+// Sun: everything pulses together, with a gentle per-seed shimmer on top. Values tuned in the LED simulator (5 Dec).
+const uint32_t SUN_PULSE_MS      = 5050;   // one pulse (trough -> peak -> trough). Shorter = more urgent
+const float    SUN_MIN_LEVEL     = 0.36;   // brightness at the trough of a pulse (0-1), before x sun %
+const float    SUN_PHASE_SPREAD  = 0.09;   // how far out of step seeds are (0 = all identical, 0.2 = clearly rippling)
+const uint32_t SUN_SHIMMER_MS    = 730;    // shimmer speed: one flicker cycle per seed
+const float    SUN_SHIMMER_DEPTH = 0.40;   // shimmer strength (0 = none, 0.5 = strong sparkle)
 
 // Rain: seeds flash at random in the four rain colours and fade. Flash rate comes from the zone table.
-const float    RAIN_FADE         = 0.88;   // per frame. 0.80 = short sharp drops, 0.93 = long soft drops
+const float    RAIN_FADE         = 0.87;   // per frame. 0.80 = short sharp drops, 0.93 = long soft drops
 
 // Rainbow: static colours along the strand.
-const float    RAINBOW_LEVEL     = 0.7;    // 0-1
+const float    RAINBOW_LEVEL     = 0.70;    // 0-1
 
 // In "force" mode (testing one panel) use these if the real input is off, so there's something to see.
 const int      FORCE_SUN_PCT     = 80;

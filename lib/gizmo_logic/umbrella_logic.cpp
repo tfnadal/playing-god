@@ -16,7 +16,10 @@ Anim panelAnim(Weather w, int panel) {
   switch (w) {
     case WEATHER_SUN:     return ANIM_SUN;
     case WEATHER_RAIN:    return ANIM_RAIN;
-    case WEATHER_RAINBOW: return panel <= 1 ? ANIM_SUN : panel <= 3 ? ANIM_RAIN : ANIM_RAINBOW;   // 1-2 / 3-4 / 5-6
+    case WEATHER_RAINBOW:                                   // rainbow on 2 and 5 (opposite), sun 1+6, rain 3+4
+      if (panel == 1 || panel == 4) return ANIM_RAINBOW;
+      if (panel == 0 || panel == 5) return ANIM_SUN;
+      return ANIM_RAIN;
     default:              return ANIM_OFF;
   }
 }
