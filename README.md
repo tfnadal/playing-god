@@ -7,5 +7,11 @@ ESP32-S3 firmware for the umbrella mechanism and LED seeds. Each folder is its o
 |---|---|
 | `src/`, `platformio.ini` | NeoPixel seeds – RAIN / SUN animations |
 | `esp32-motor-test/` | Full motor firmware: homing, soft limits, position moves, wind (see `mechanism-brief.md`) |
-| `esp32-motor-jog/` | Minimal stall-diagnosis jog: hold DOWN/UP arrow to run, `+`/`-` to change the stall limit |
+| `esp32-control-panel-test/` | **Control panel XIAO ESP32-S3: MAX9814 mic (D0) = WIND, rotary encoder (D2/D4) = RAIN %, TEMT6000 (D1) = SUN on/off + %** |
+| `esp32-mic-test/` | **Mic check (XIAO, MAX4466 on D0): 3 s quiet + 30 s recording, prints each 100 ms as a 0-100 % level + graph + verdict** |
+| `esp32-gizmo-test/` | **Motor + 7 LED strands together (perfboard v2) – arrows / 0-100 / rain / sun / demo** |
+| `esp32-leds-7/` | **7 LED strands (GPIO 16, 14, 15, 17, 18, 42, 21) – RAIN / SUN, current-limited** |
+| `esp32-motor-simple/` | **Simple control: PWM + encoder count, 0-100 % linear position, no current logic** |
+| `phase0-encoder-turns/` | **Phase 0: measure encoder counts per output turn (tape flag + `z`, `t 10`, `mm X`, `go N`)** |
+| `esp32-motor-jog/` | Minimal stall-diagnosis jog: hold DOWN/UP arrow to run, prints current / rpm / HW-LIMIT |
 | `mechanism-brief.md` | Mechanism geometry, limits and required firmware behaviour |
