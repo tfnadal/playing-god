@@ -1,0 +1,7 @@
+{
+  "name": "gizmo_logic",
+  "version": "0.1.0",
+  "description": "Pure logic for the Gizmo umbrella (no Arduino calls), shared by both ESP32 boards and tested on the PC",
+  "frameworks": "*",
+  "platforms": "*"
+}
