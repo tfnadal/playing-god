@@ -6,10 +6,11 @@
 //            r 3        rain zone 1-8 (1 = off)         b      rainbow (sun + rain together)
 //            w          WIND: lightning + flip inside-out, hold, back to open (needs homing)
 //            light      lightning only                   0      everything off (idle)
-//   MOTOR    h          home (finds folded, then backs off)          o  open (ribs flat)
-//            u          inside-out                                   f  fold closed
-//            g 15       go to s = 15 mm (0 folded, 22.28 open, 34.24 inside-out)
-//            j 2 / j -2 jog 2 mm down / up, slow, no limits (works before homing)      x  stop
+//   MOTOR    hold UP / DOWN arrow   jog (no limits - this is how you find them)
+//            h  this is FOLDED (sets 0)   o  this is OPEN (saved)   u  this is INSIDE-OUT (saved)
+//            go f / go o / go u     go to folded / open / inside-out
+//            g 15       go to about 15 mm down from folded            x  stop
+//   First time: jog to folded, h; jog to open, o; jog to inside-out, u. After that only h when the position is lost.
 //   LEDS     show sun | show rain | show rainbow | show off | show auto     t colour test   i identify
 //            m 0-255    master brightness
 //   p status    ? this list
@@ -25,7 +26,6 @@ const int      SUN_TEST_PCT  = 80;            // "s" with no number
 const int      SUN_ON_PCT    = 20;            // sun counts as "active" above this (sun mode, rainbow)...
 const int      SUN_OFF_PCT   = 15;            // ...and stops below this. The gap stops flicker near the line
 const uint32_t WIND_HOLD_MS  = 1000;          // time held inside-out
-const bool     HOME_ON_BOOT  = false;         // true once the mechanism is trusted: homes by itself at power-up
 const bool     AUTO_FOLD     = true;          // fold closed after IDLE_FOLD_MS of idle, open again on the next input
 const uint32_t IDLE_FOLD_MS  = 10UL * 60 * 1000;   // 10 minutes
 const float    FOLDED_BELOW  = 5.0;           // s under this (mm) counts as "folded" when deciding to reopen
@@ -52,7 +52,7 @@ void startWind(uint32_t now) {
   if (wind.step != WIND_IDLE) { Serial.println("wind: already running - ignored"); return; }
   windSeqUpdate(wind, true, false, now, WIND_HOLD_MS);   // IDLE -> UP (returns WEV_START)
   Serial.println("WIND START");
-  motorGoTo(S_INSIDE_OUT, now);               // clamped to the soft limit inside the end stop
+  motorGoTo(POS_INSIDE, now);
 }
 
 // The wind sequence: runs every loop. Movement targets come from the step it's in.
@@ -64,7 +64,7 @@ void updateWind(uint32_t now) {
     return;
   }
   WindEvent e = windSeqUpdate(wind, false, motorAtTarget(), now, WIND_HOLD_MS);
-  if (e == WEV_RETURN) { Serial.println("WIND RETURN"); motorGoTo(S_OPEN, now); }   // phase 5: sent to the panel
+  if (e == WEV_RETURN) { Serial.println("WIND RETURN"); motorGoTo(POS_OPEN, now); }   // phase 5: sent to the panel
   if (e == WEV_DONE)   Serial.println("WIND DONE");
 }
 
@@ -75,17 +75,18 @@ void updateIdleFold(uint32_t now) {
   if (!AUTO_FOLD || !motorHomed() || motorBusy() || wind.step != WIND_IDLE) return;
   if (!active && !foldedForIdle && now - lastActive > IDLE_FOLD_MS) {
     Serial.println("idle: folding closed");
-    if (motorGoTo(S_FOLDED, now)) foldedForIdle = true;
+    if (motorGoTo(POS_FOLDED, now)) foldedForIdle = true;
   }
   if (active && foldedForIdle && motorPos() < FOLDED_BELOW) {
     Serial.println("input: opening");
-    if (motorGoTo(S_OPEN, now)) foldedForIdle = false;
+    if (motorGoTo(POS_OPEN, now)) foldedForIdle = false;
   }
 }
 
 void help() {
   Serial.println("weather: s | s 45   r 3   b   w (wind)   light   0");
-  Serial.println("motor:   h home   o open   u inside-out   f fold   g 15 (mm)   j 2 / j -2 jog   x stop");
+  Serial.println("motor:   hold UP/DOWN arrow to jog   h = folded here   o = open here   u = inside-out here");
+  Serial.println("         go f | go o | go u   g 15 (mm)   x stop");
   Serial.println("leds:    show sun|rain|rainbow|off|auto   t colours   i identify   m 0-255     p status");
 }
 
@@ -100,12 +101,13 @@ void command(String s) {
   else if (s == "0")            { sunPct = 0; zone = 1; applyWeather(); }
   else if (s == "w")            startWind(now);
   else if (s == "light")        ledsLightning(now);
-  else if (s == "h")            motorHome(now);
-  else if (s == "o")            { foldedForIdle = false; motorGoTo(S_OPEN, now); }
-  else if (s == "u")            motorGoTo(S_INSIDE_OUT, now);
-  else if (s == "f")            { foldedForIdle = false; motorGoTo(S_FOLDED, now); }   // manual fold: stays folded
-  else if (s.startsWith("g "))  motorGoTo(s.substring(2).toFloat(), now);
-  else if (s.startsWith("j "))  motorJog(s.substring(2).toFloat(), now);
+  else if (s == "h")            motorSetHere(POS_FOLDED);
+  else if (s == "o")            motorSetHere(POS_OPEN);
+  else if (s == "u")            motorSetHere(POS_INSIDE);
+  else if (s == "go f")         { foldedForIdle = false; motorGoTo(POS_FOLDED, now); }   // manual fold: stays folded
+  else if (s == "go o")         { foldedForIdle = false; motorGoTo(POS_OPEN, now); }
+  else if (s == "go u")         motorGoTo(POS_INSIDE, now);
+  else if (s.startsWith("g "))  motorGoToMm(s.substring(2).toFloat(), now);
   else if (s == "x")            { if (wind.step != WIND_IDLE) { windSeqAbort(wind); Serial.println("WIND DONE (stopped)"); } motorStop("x"); }
   else if (s == "show sun")     ledsForce(ANIM_SUN);
   else if (s == "show rain")    ledsForce(ANIM_RAIN);
@@ -121,12 +123,33 @@ void command(String s) {
   motorPrintStatus();
 }
 
+// Arrow keys: a terminal sends ESC [ A (up) / ESC [ B (down) straight away and repeats them while held
+// (first repeat after ~500 ms, then every ~30-50 ms). So "held" = a key arrived recently; the longer first
+// timeout covers the gap before auto-repeat starts. Same scheme as hardware-tests/motor-and-leds.
+int keyDir = 0; uint32_t lastKeyMs = 0; bool repeating = false;
+bool keyHeld() { return keyDir && millis() - lastKeyMs < (repeating ? 150 : 650); }
+void onArrow(int d) {
+  uint32_t now = millis();
+  if (wind.step != WIND_IDLE) { windSeqAbort(wind); Serial.println("WIND DONE (stopped)"); }
+  if (d == keyDir && now - lastKeyMs < 650) repeating = true;
+  else { repeating = false; motorJog(d, now); }
+  keyDir = d; lastKeyMs = now;
+}
+
+// Characters arrive one at a time (no send-on-enter), so this echoes them and handles backspace itself.
 void readSerial() {
-  static String line;
+  static int esc = 0; static String line;
   while (Serial.available()) {
     char c = Serial.read();
-    if (c == '\n' || c == '\r') { command(line); line = ""; }
-    else if (line.length() < 40) line += c;   // cap the length: a stuck stream can't eat memory
+    if (esc == 0 && c == 27) esc = 1;
+    else if (esc == 1 && c == '[') esc = 2;
+    else if (esc == 2) { esc = 0; if (c == 'A') onArrow(-1); if (c == 'B') onArrow(+1); }
+    else {
+      esc = 0;
+      if (c == '\n' || c == '\r') { if (line.length()) Serial.println(); command(line); line = ""; }
+      else if (c == 8 || c == 127) { if (line.length()) { line.remove(line.length() - 1); Serial.print("\b \b"); } }
+      else if (line.length() < 40) { line += c; Serial.print(c); }   // cap the length: a stuck stream can't eat memory
+    }
   }
 }
 
@@ -140,13 +163,12 @@ void setup() {
   applyWeather();
   Serial.println("\nGizmo umbrella - phase 3 (LEDs + motor). Everything starts OFF (idle).");
   help();
-  if (HOME_ON_BOOT) motorHome(millis());
-  else Serial.println("motor NOT homed - send h when the canopy is clear");
 }
 
 void loop() {
   uint32_t now = millis();
   readSerial();
+  if (keyDir && !keyHeld()) { keyDir = 0; motorStop("arrow released"); }   // jog ends when the key is let go
   motorUpdate(now);
   updateWind(now);
   updateIdleFold(now);

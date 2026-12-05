@@ -1,20 +1,29 @@
 // Gizmo umbrella - motor: DRV8874 + 25GA370 1:262 gearmotor with Hall encoder, driving the 8 mm lead screw.
-// Positions are s = nut travel DOWN from fully folded, in mm (0 = folded, 22.28 = open, 34.24 = inside-out).
-// main.cpp says where to go; this file gets there safely and never blocks.
+//
+// Limits are set BY HAND, not by stalling into the end stops (a friction stall mid-stroke looks exactly like an end
+// stop to the encoder, so automatic homing can't be trusted):
+//   hold UP / DOWN arrow to jog -> "h" at folded (this becomes 0) -> "o" at open -> "u" at inside-out.
+// Open and inside-out are saved in flash (relative to folded), so normally only "h" is ever needed again.
+// The position is also saved every time the motor stops, so after a power cycle it carries on where it was
+// (the self-locking lead screw holds the canopy with the power off).
 #pragma once
 #include <stdint.h>
 
-void  motorBegin();
-void  motorUpdate(uint32_t now);           // call every loop: runs homing / moves and all the safety checks
+enum NamedPos { POS_FOLDED, POS_OPEN, POS_INSIDE };
 
-void  motorHome(uint32_t now);             // drive slowly up until it stalls at folded -> s = 0, then back off to the soft limit
-bool  motorGoTo(float s, uint32_t now);    // move to s (mm), clamped to the soft limits. false if not homed or in error
-void  motorJog(float mm, uint32_t now);    // relative move, slow, NO soft limits (works before homing; stall-protected)
-void  motorStop(const char *why);          // stop now and sleep the driver (the lead screw holds position)
+void  motorBegin();                        // pins + loads the saved positions from flash
+void  motorUpdate(uint32_t now);           // call every loop: runs moves and all the safety checks
 
-bool  motorHomed();
-bool  motorBusy();                         // homing or moving
+void  motorJog(int dir, uint32_t now);     // +1 down / -1 up. Keeps running until motorStop(). No limits (that's how
+                                           // you find them), but the stall / FAULT stops still apply
+void  motorSetHere(NamedPos p);            // save the current position as folded (sets 0), open or inside-out
+bool  motorGoTo(NamedPos p, uint32_t now); // false if not set up yet ("h" first) or in error
+bool  motorGoToMm(float s, uint32_t now);  // s = mm down from folded, kept between folded and inside-out
+void  motorStop(const char *why);          // stop now and sleep the driver (the lead screw holds the canopy)
+
+bool  motorHomed();                        // folded position known (set with "h", or restored after a clean stop)
+bool  motorBusy();                         // moving or jogging
 bool  motorAtTarget();                     // stopped at the last target, no error
 bool  motorError();                        // a stall / fault / timeout stopped it. Cleared by the next command
-float motorPos();                          // current s in mm
+float motorPos();                          // current s in mm (approximate: counts -> mm from STROKE_COUNTS)
 void  motorPrintStatus();

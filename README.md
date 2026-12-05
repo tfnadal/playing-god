@@ -18,12 +18,13 @@ code/
 Phase 3 = LEDs + motor, weather set by hand over serial (`?` lists the commands):
 
 - Weather: `s` / `s 45` sun, `r 3` rain zone, `b` rainbow, `w` wind (lightning + flip), `light` lightning only, `0` all off.
-- Motor: `h` home, `o` open, `u` inside-out, `f` fold, `g 15` go to 15 mm, `j 2` / `j -2` jog (no limits), `x` stop.
+- Motor: hold UP/DOWN arrow to jog; `h` = folded here (sets 0), `o` = open here, `u` = inside-out here (saved in flash);
+  `go f` / `go o` / `go u` to move there, `g 15` go to ~15 mm, `x` stop. First time: jog to folded `h`, open `o`, inside-out `u`.
 - LEDs: `show sun|rain|rainbow|off|auto` (one animation on every connected panel), `t` colour test, `i` identify,
   `m 0-255` brightness. `p` status.
 
 Files: `src/main.cpp` (commands, wind sequence, idle fold), `src/leds.cpp` (animations; connected panels in
-`PANEL_CONNECTED`), `src/motor.cpp` (homing, moves, safety stops).
+`PANEL_CONNECTED`), `src/motor.cpp` (hand-set limits, moves, safety stops; position saved at every stop so a power cycle keeps it).
 
 ## hardware-tests/
 
