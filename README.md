@@ -21,15 +21,16 @@ LEDs + motor, driven by the panel over ESP-NOW. Typing a weather command switche
 until `panel`. Panel silent for 3 s = idle. `?` lists the commands:
 
 - Weather: `s` / `s 45` sun, `r 3` rain zone, `b` rainbow, `w` wind (lightning + flip), `light` lightning only, `0` all off.
-- Motor: hold UP/DOWN arrow to jog; `h` = folded here (sets 0), `o` = open here, `u` = inside-out here (saved in flash);
-  `go f` / `go o` / `go u` to move there, `g 15` go to ~15 mm, `x` stop. First time: jog to folded `h`, open `o`, inside-out `u`.
+- Motor: hold UP/DOWN arrow to jog; `h` home (runs up until the encoder stops = folded, 0); `o` = open here (saved);
+  `go f` / `go o` / `go u` (inside-out = runs down until the encoder stops); `z` = folded here by hand; `x` stop.
+  First time: `h`, jog to open, `o`. Every run = jog power (60 %) with a 300 ms soft start; ends found by the encoder.
 - LEDs: `show sun|rain|rainbow|off|auto` (one animation on every connected panel), `t` colour test on/off (all strands cycle R/G/B),
   `i` identify on/off (panel n = n green seeds, base = 7), `m 0-255` brightness. `p` status.
 
 Sound: every line sent to the Bela (UART GPIO43 TX, 115200) is echoed on USB as `BELA ...`; `thunder` sends WIND only.
 
 Files: `src/main.cpp` (commands, wind sequence, idle fold), `src/sound.cpp` (Bela UART lines), `src/leds.cpp` (animations + tests; all 6 panels connected in
-`PANEL_CONNECTED`), `src/motor.cpp` (hand-set limits, moves, safety stops; position saved at every stop so a power cycle keeps it).
+`PANEL_CONNECTED`), `src/motor.cpp` (jog-style runs, ends found when the encoder stops, saved open position; position saved at every stop).
 
 ## panel/
 
