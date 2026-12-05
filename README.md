@@ -9,8 +9,16 @@ code/
   unit-tests/        PC tests for lib/gizmo_logic:  pio test -e native
   hardware-tests/    small test programs, one per part of the hardware
   docs/              mechanism notes and an old schematic
-  (coming next: panel/, umbrella/, bela/ - the final programs for the three boards)
+  umbrella/          FINAL program for the umbrella board (phase 2: LEDs; motor and Wi-Fi to come)
+  (coming next: panel/, bela/ - the final programs for the other two boards)
 ```
+
+## umbrella/
+
+Phase 2 = LEDs only, weather set by hand over serial (`?` lists the commands):
+`s` / `s 45` sun, `r 3` rain zone, `b` rainbow, `w` lightning, `0` all off, `show sun|rain|rainbow|off|auto` (one
+animation on every connected panel, for building animations on one panel), `t` colour test, `i` identify,
+`m 0-255` brightness, `p` status. Connected panels: `PANEL_CONNECTED` at the top of `src/leds.cpp`.
 
 ## hardware-tests/
 

@@ -44,4 +44,8 @@ shows a bug, leave the test failing and note it at the top of the test file – 
 - Colours: `rgbScale`/`rgbLerp` clamp k/t outside 0–1; `limitWhite` on full white and near-white (smallest channel
   must end ≤ maxWhite) and leaves saturated colours untouched; `sunColour` at 0, `SUN_RED_FROM`, 1 and outside 0–1;
   `rainbowColour` ends are red/pink, n = 0/1/2, i out of range; `currentLimitScale` under/over budget, budget 0,
-  n = 0, NULL. **Check the brief's rule: after `limitWhite(c, 102)`, no colour is ever (255,255,255), whatever goes in.**
+  n = 0, NULL.
+- `pulseWave`: 0 at phase 0, 1 at half a period, back to 0 at a full period; phase shifts it; `periodMs = 0`;
+  huge `now` values and the wrap (must stay within 0–1).
+- `lightningLevel`: 0 in the gaps, the flash levels inside them, the afterglow fading to 0, exactly 0 from
+  `LIGHTNING_MS` on, and never above 1. **Check the brief's rule: after `limitWhite(c, 102)`, no colour is ever (255,255,255), whatever goes in.**

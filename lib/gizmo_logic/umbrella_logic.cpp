@@ -143,3 +143,28 @@ float currentLimitScale(const RGB *pixels, int n, float budgetMa, float maPerCha
   if (budgetMa <= 0)  return 0.0f;
   return budgetMa / ma;
 }
+
+float pulseWave(uint32_t now, uint32_t periodMs, float phase) {
+  if (periodMs == 0) return 0;
+  // now % periodMs first: a float can't hold big millis() values exactly, the remainder it can
+  float t = (float)(now % periodMs) / (float)periodMs + phase;
+  return 0.5f - 0.5f * cosf(t * 2.0f * 3.14159265f);
+}
+
+float lightningLevel(uint32_t e) {
+  // {start ms, end ms, level at start, level at end}: hard flashes with dark gaps, then a fade out.
+  // Tune the look here. Gaps between entries are dark.
+  static const struct { uint16_t start, end; float from, to; } STEPS[] = {
+    {   0,   60, 1.0f, 1.0f},
+    { 140,  190, 0.7f, 0.7f},
+    { 330,  420, 1.0f, 1.0f},
+    { 420,  560, 0.4f, 0.4f},
+    { 700,  760, 0.8f, 0.8f},
+    { 760, 1200, 0.3f, 0.0f},   // afterglow, ends at LIGHTNING_MS
+  };
+  if (e >= LIGHTNING_MS) return 0;
+  for (const auto &s : STEPS) {
+    if (e >= s.start && e < s.end) return s.from + (s.to - s.from) * (float)(e - s.start) / (float)(s.end - s.start);
+  }
+  return 0;
+}

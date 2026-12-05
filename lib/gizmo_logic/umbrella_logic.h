@@ -87,6 +87,13 @@ RGB limitWhite(RGB c, uint8_t maxWhite);
 RGB sunColour(float pulse);
 // Rainbow along a strand: pixel i of n gets a smooth blend through the 8 colours, red at i=0, pink at i=n-1.
 RGB rainbowColour(int i, int n);
+// Smooth 0-1 pulse: 0 at the trough, 1 at the peak, one cycle every periodMs. phase (0-1) shifts it, so pixels can
+// be slightly out of step with each other. periodMs = 0 gives 0.
+float pulseWave(uint32_t now, uint32_t periodMs, float phase);
+// Lightning on the base strip: fixed flicker pattern (a few hard flashes, then a fading afterglow).
+// Brightness 0-1 for the time since the strike; 0 from LIGHTNING_MS onwards.
+const uint32_t LIGHTNING_MS = 1200;
+float lightningLevel(uint32_t elapsedMs);
 // Current cap: factor 0-1 to multiply every pixel by so the estimated total current stays <= budgetMa.
 // Estimate = sum over all channels of (value / 255) * maPerChannel. Returns 1 if already under budget.
 float currentLimitScale(const RGB *pixels, int n, float budgetMa, float maPerChannel);
