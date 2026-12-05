@@ -37,7 +37,7 @@ static const long  DEADBAND      = 90;      // ~0.1 mm: "arrived"
 // Getting stuck: if the count moves less than PROGRESS_COUNTS in PROGRESS_MS during a move...
 static const long     PROGRESS_COUNTS = 50;
 static const uint32_t PROGRESS_MS     = 500;
-static const long     NEAR_TARGET     = 900;   // ...within ~1 mm of the target: call it arrived (it's at an end stop -
+static const long     NEAR_TARGET     = 2600;  // ...within ~3 mm of the target: call it arrived (it's at an end stop -
                                                //    positions set by jogging into the stop can't always be re-reached)
 static const int      BOOST_PCT       = 100;   // ...further away: full power for the rest of the move (safe: the soft start only applies at the start)
 
@@ -222,6 +222,12 @@ void motorUpdate(uint32_t now) {
   else if (now - progressMs > PROGRESS_MS) {
     if (labs(e) <= NEAR_TARGET) {                   // stuck right next to the target = at the end stop: done
       Serial.printf("motor: stopped %ld counts short of the target (end stop) - counts as arrived\n", labs(e));
+      // At folded or inside-out the stop IS the position, so trust it over the count: this undoes counts the
+      // encoder lost along the way, every time an end is reached. (Not for open: that's mid-stroke, no stop.)
+      if (target == 0 || target == posInside) {
+        Serial.printf("motor: re-synced the count to the %s end (%ld -> %ld)\n", target == 0 ? "folded" : "inside-out", c, target);
+        setCount(target);
+      }
       motorStop(nullptr); arrived = true; return;
     }
     if (!boosted) { boosted = true; Serial.printf("motor: struggling at count %ld - boosting to %d %%\n", c, BOOST_PCT); }
