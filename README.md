@@ -10,7 +10,8 @@ code/
   hardware-tests/    small test programs, one per part of the hardware
   docs/              mechanism notes and an old schematic
   umbrella/          FINAL program for the umbrella board (phase 3: LEDs + motor; Wi-Fi to come)
-  (coming next: panel/, bela/ - the final programs for the other two boards)
+  panel/             FINAL program for the control panel (phase 4: inputs -> message over serial; ESP-NOW next)
+  (coming later: bela/)
 ```
 
 ## umbrella/
@@ -25,6 +26,15 @@ Phase 3 = LEDs + motor, weather set by hand over serial (`?` lists the commands)
 
 Files: `src/main.cpp` (commands, wind sequence, idle fold), `src/leds.cpp` (animations; connected panels in
 `PANEL_CONNECTED`), `src/motor.cpp` (hand-set limits, moves, safety stops; position saved at every stop so a power cycle keeps it).
+
+## panel/
+
+Phase 4 = inputs -> `P sun=.. zone=.. wind=..` printed on every change (and sent silently once a second).
+Sun = % brighter than the room (ambient measured at boot, `c` to redo). Rain = knob angle, zones 1-8, wrapping
+every turn (20 clicks). Wind = blow held at 50 % of the `t` calibration for 0.5 s: candle out until the umbrella
+says `WIND RETURN` (fade up) / `WIND DONE` (lit) - type those to test, timeouts relight it anyway.
+Commands (+ Enter): `p` status, `c` ambient, `t` mic calibration, `s 45`/`s` and `r 5`/`r` overrides, `w` fake blow,
+`d` `m` `x` `l` debug.
 
 ## hardware-tests/
 
