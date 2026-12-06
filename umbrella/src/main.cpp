@@ -36,7 +36,7 @@ const uint32_t WIND_HOLD_MS  = 1000;          // time held inside-out
 const bool     AUTO_FOLD     = true;          // fold closed after IDLE_FOLD_MS of idle, open again on the next input
 const uint32_t IDLE_FOLD_MS  = 10UL * 60 * 1000;   // 10 minutes
 const float    FOLDED_BELOW  = 5.0;           // s under this (mm) counts as "folded" when deciding to reopen
-const bool     USE_LINK      = false;          // false = Wi-Fi / ESP-NOW off (motor test: same conditions as motor-jog-100)
+const bool     USE_LINK      = true;           // false = Wi-Fi / ESP-NOW off (motor test: same conditions as motor-jog-100)
 const uint32_t LINK_TIMEOUT_MS = 3000;        // no panel message this long (3 missed heartbeats) = panel lost -> idle
 
 // ---------- inputs (from the panel, or typed by hand in LOCAL mode) ----------

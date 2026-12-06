@@ -27,12 +27,12 @@ static const long  STROKE_COUNTS = 30000;   // folded -> inside-out, only used f
 static const long  DEFAULT_OPEN   = 19521;  // used until you set "o" (= 22.28 mm of 34.24 mm x 30000)
 static const long  DEFAULT_INSIDE = 29562;  // used until you set "u" (0.5 mm inside the measured end)
 
-// Power is limited by the SUPPLY: the highest duty that runs fell from 100 % (5 Dec) to 70 % to 60 % (6 Dec) as the
-// power bank ran down. Raise these again on a full bank or the wall adapter (test with hardware-tests/motor-jog-100).
+// Power depends on the SUPPLY: on the power bank the highest duty that ran fell to 60 % (it couldn't deliver the
+// current, even fully charged); on a 5 V wall adapter 100 % is smooth (6 Dec). Use mains, or drop these to 60 %.
 // Instant starts trip the driver; every start here ramps up over RAMP_MS.
-static const int   JOG_PCT       = 60;      // PWM % while holding an arrow
-static const int   MOVE_PCT      = 60;      // PWM % for normal moves. 6 Dec: 70 % stalled as the power bank ran down, 60 % ran
-static const int   SLOW_PCT      = 50;      // PWM % for the last SLOW_ZONE counts, so it doesn't overshoot open / the stops
+static const int   JOG_PCT       = 60;      // PWM % while holding an arrow (slower = easier to stop on a position)
+static const int   MOVE_PCT      = 100;     // PWM % for normal moves (100 % smooth on the wall supply with the 300 ms ramp, 6 Dec)
+static const int   SLOW_PCT      = 60;      // PWM % for the last SLOW_ZONE counts, so it doesn't slam into open / the stops
 static const uint32_t RAMP_MS    = 300;     // soft start: 0 -> full duty over this long. 300 ms makes 100 % work; instant starts trip the driver
 static const long  SLOW_ZONE     = 2600;    // ~3 mm: arrive gently, so a 100 % move can't slam into an end stop and wedge
 static const long  DEADBAND      = 90;      // ~0.1 mm: "arrived"
@@ -41,7 +41,7 @@ static const long     PROGRESS_COUNTS = 50;
 static const uint32_t PROGRESS_MS     = 500;
 static const long     NEAR_TARGET     = 2600;  // ...within ~3 mm of the target: call it arrived (it's at an end stop -
                                                //    positions set by jogging into the stop can't always be re-reached)
-static const int      BOOST_PCT       = 60;   // ...further away: keep going (no boost above MOVE_PCT)
+static const int      BOOST_PCT       = 100;  // ...further away: keep going at full power
 
 // FAULT is only LOGGED, never stops the motor - exactly like motor-jog-100. The DRV8874 pulls FAULT low while it
 // limits current under load, so stopping on it killed moves the jog test runs straight through. The driver protects
