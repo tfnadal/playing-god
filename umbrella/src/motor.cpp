@@ -26,10 +26,10 @@ static const long  STROKE_COUNTS = 30000;   // folded -> inside-out, only used f
 static const long  DEFAULT_OPEN   = 19521;  // used until you set "o" (= 22.28 mm of 34.24 mm x 30000)
 static const long  DEFAULT_INSIDE = 29562;  // used until you set "u" (0.5 mm inside the measured end)
 
-// Soft start matters more than power here (5 Dec): instant starts at 85-100 % pulled a current surge that made the
-// driver cut out over and over (FAULT flicker, speed 0). With a 300 ms ramp, 100 % runs fine. Every start ramps up.
-static const int   JOG_PCT       = 60;      // PWM % while holding an arrow (60 % worked in the Phase 0 test)
-static const int   MOVE_PCT      = 100;      // PWM % for normal moves (full power is fine with the 300 ms soft start, tested 5 Dec)
+// Matched to hardware-tests/motor-jog-100, which runs reliably at 70 % with a 300 ms soft start (6 Dec).
+// Instant starts trip the driver; every start here ramps up over RAMP_MS.
+static const int   JOG_PCT       = 70;      // PWM % while holding an arrow
+static const int   MOVE_PCT      = 70;      // PWM % for normal moves (same as the jog test that works)
 static const int   SLOW_PCT      = 60;      // PWM % for the last SLOW_ZONE counts, so it doesn't overshoot open / the stops
 static const uint32_t RAMP_MS    = 300;     // soft start: 0 -> full duty over this long. 300 ms makes 100 % work; instant starts trip the driver
 static const long  SLOW_ZONE     = 2600;    // ~3 mm: arrive gently, so a 100 % move can't slam into an end stop and wedge
@@ -39,10 +39,14 @@ static const long     PROGRESS_COUNTS = 50;
 static const uint32_t PROGRESS_MS     = 500;
 static const long     NEAR_TARGET     = 2600;  // ...within ~3 mm of the target: call it arrived (it's at an end stop -
                                                //    positions set by jogging into the stop can't always be re-reached)
-static const int      BOOST_PCT       = 100;   // ...further away: full power for the rest of the move (safe: the soft start only applies at the start)
+static const int      BOOST_PCT       = 70;    // ...further away: keep going (no boost above the tested 70 %)
 
+// FAULT is only LOGGED, never stops the motor - exactly like motor-jog-100. The DRV8874 pulls FAULT low while it
+// limits current under load, so stopping on it killed moves the jog test runs straight through. The driver protects
+// itself; the run timeout and the end-stop logic stop the motor.
+static const bool     STOP_ON_FAULT = false;
 static const uint32_t FAULT_GRACE   = 5;      // ignore FAULT this long after waking the driver (~1 ms wake-up)
-static const uint32_t FAULT_HOLD_MS = 1000;   // FAULT low this long = real fault. Shorter = current-limit chopping
+static const uint32_t FAULT_HOLD_MS = 1000;   // (only if STOP_ON_FAULT) FAULT low this long = real fault
 static const uint32_t MAX_RUN_MS    = 20000;  // no single move should take this long
 static const long     RUNAWAY       = 2000;   // counts the error may grow by before we decide it's going the wrong way
 static const bool     RESTORE_POSITION = true;   // after a power cycle, carry on from the last clean stop
@@ -77,6 +81,7 @@ static bool     arrived = false;       // the last move finished properly (at th
 static bool     boosted = false;       // this move got stuck once and now runs at BOOST_PCT
 static bool     gentle = false;        // this move runs at JOG_PCT all the way (recovery moves)
 static uint32_t rampStart = 0;         // when the current run started (soft start)
+static uint32_t faultLowCount = 0;     // loops with FAULT low in this run (printed in the status, like the jog test)
 static long     progressCount = 0;     // count and time of the last real progress during a move
 static uint32_t progressMs = 0;
 static int      dir = 0;               // +1 down, -1 up, 0 stopped
@@ -91,6 +96,7 @@ static void drive(int d, int pct, uint32_t now) {
     runStart = now;
     rampStart = now;
     faultSince = 0;
+    faultLowCount = 0;
   }
   dir = d;
   digitalWrite(PIN_SLEEP, HIGH);
@@ -204,7 +210,8 @@ void motorUpdate(uint32_t now) {
   bool faultLow = digitalRead(PIN_FAULT) == LOW && now - runStart > FAULT_GRACE;
   if (faultLow && !faultSince) faultSince = now;
   if (!faultLow) faultSince = 0;
-  if (faultSince && now - faultSince > FAULT_HOLD_MS)   { fail("driver FAULT (overcurrent / overheating / supply dip)"); return; }
+  if (faultLow) faultLowCount++;
+  if (STOP_ON_FAULT && faultSince && now - faultSince > FAULT_HOLD_MS) { fail("driver FAULT (overcurrent / overheating / supply dip)"); return; }
   if (now - runStart > MAX_RUN_MS) {
     Serial.printf("motor: stuck at count %ld, target %ld\n", count(), target);
     fail("ran too long"); return;
@@ -245,9 +252,9 @@ float motorPos()      { return countsToS(count(), STROKE_COUNTS); }
 
 void motorPrintStatus() {
   float s = motorPos();
-  Serial.printf("motor: count %ld (~%.1f mm, rib %+.0f deg)  [folded 0, open %ld, inside %ld]  %s%s%s  CS %.2f A\n",
+  Serial.printf("motor: count %ld (~%.1f mm, rib %+.0f deg)  [folded 0, open %ld, inside %ld]  %s%s%s  CS %.2f A  FAULT %s (low %lu loops this run)\n",
                 count(), s, alphaFromS(s), posOpen, posInside,
                 mode == M_JOGGING ? (dir > 0 ? "jogging down" : "jogging up") :
                 mode == M_MOVING  ? (dir > 0 ? "moving down" : "moving up") : "stopped",
-                homed ? "" : "  POSITION UNKNOWN", error ? "  ERROR" : "", amps());
+                homed ? "" : "  POSITION UNKNOWN", error ? "  ERROR" : "", amps(), digitalRead(PIN_FAULT) ? "ok" : "LOW", (unsigned long)faultLowCount);
 }
