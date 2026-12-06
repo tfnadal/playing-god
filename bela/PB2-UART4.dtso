@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * PB2-UART4.dtso - UART4 on the PocketBeagle 2 expansion headers -> /dev/ttyS4
+ *   P1.20 = UART4 TX  (Bela -> ESP GPIO44)
+ *   P2.20 = UART4 RX  (ESP GPIO43 -> Bela)
+ * Pin values from the Bela knowledge base: learn.bela.io/using-bela/technical-explainers/device-tree-overlays/
+ *
+ * Install on the Bela (see bela/README.md): copy to /opt/source/dtb-<version>/src/arm64/overlays/,
+ * run ./build_n_install.sh there, then append /overlays/PB2-UART4.dtbo to the fdtoverlays line of the
+ * "label microSD (default)" block in /boot/firmware/extlinux/extlinux.conf and reboot.
+ */
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/leds/common.h>
+#include "ti/k3-pinctrl.h"
+
+/dts-v1/;
+/plugin/;
+
+/* Records the overlay under /proc/device-tree/chosen/overlays so you can check it loaded */
+&{/chosen} {
+	overlays {
+		PB2-UART4.kernel = __TIMESTAMP__;
+	};
+};
+
+&main_pmx0 {
+	P1_20_uart4_txd: P1-20-uart4-txd-pins {
+		pinctrl-single,pins = <
+			AM62X_IOPAD(0x00CC, PIN_OUTPUT, 4) /* (Y24) VOUT0_DATA5.UART4_TXD */
+		>;
+	};
+
+	P2_20_uart4_rxd: P2-20-uart4-rxd-pins {
+		pinctrl-single,pins = <
+			AM62X_IOPAD(0x00C8, PIN_INPUT, 4) /* (Y25) VOUT0_DATA4.UART4_RXD */
+		>;
+	};
+};
+
+/* Enable the UART driver and give it those two pins */
+&main_uart4 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&P1_20_uart4_txd>, <&P2_20_uart4_rxd>;
+};

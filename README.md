@@ -12,7 +12,7 @@ code/
   docs/              mechanism notes and an old schematic
   umbrella/          FINAL program for the umbrella board (LEDs + motor + panel link) - COM5
   panel/             FINAL program for the control panel (inputs -> ESP-NOW) - COM10
-  (coming later: bela/)
+  bela/              Bela Gem side: UART4 overlay (PB2-UART4.dtso) + setup notes; render.cpp to come
 ```
 
 ## umbrella/
