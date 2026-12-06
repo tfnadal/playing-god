@@ -21,7 +21,7 @@
 
 #include <Bela.h>
 #include <libraries/AudioFile/AudioFile.h>
-#include <sndfile.h>
+#include <libraries/sndfile/sndfile.h>   // Bela's path for libsndfile (plain <sndfile.h> is deprecated)
 #include <atomic>
 #include <cmath>
 #include <cstdio>
