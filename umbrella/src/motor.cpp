@@ -14,6 +14,7 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include <ESP32Encoder.h>
 #include "motor.h"
 #include "umbrella_logic.h"   // sToCounts, countsToS, alphaFromS
 
@@ -52,12 +53,14 @@ static const long     RUNAWAY       = 2000;   // counts the error may grow by be
 static const bool     RESTORE_POSITION = true;   // after a power cycle, carry on from the last clean stop
 
 // ================= ENCODER =================
-// Interrupt on every edge of A and B = 4 counts per pulse.
-static volatile long     enc = 0;
-static void IRAM_ATTR onA() { enc += (digitalRead(PIN_ENC_A) == digitalRead(PIN_ENC_B)) ? 1 : -1; }
-static void IRAM_ATTR onB() { enc += (digitalRead(PIN_ENC_A) != digitalRead(PIN_ENC_B)) ? 1 : -1; }
-static long count() { noInterrupts(); long c = enc; interrupts(); return c * ENC_SIGN; }
-static void setCount(long c) { noInterrupts(); enc = c * ENC_SIGN; interrupts(); }
+// Counted by the ESP32-S3's hardware pulse counter (PCNT), not by interrupts. The interrupt decoder lost and
+// mis-signed counts whenever Wi-Fi / the LED output delayed it (6 Dec: count -8227 at "folded + 9 mm", open saved at
+// 1476 of ~30000) - so moves overran into the end stops and looked like stalls. PCNT counts in hardware with a
+// glitch filter, whatever else the processor is doing. Full quadrature = 4 counts per pulse, same scale as before.
+static ESP32Encoder encoder;
+static const uint16_t ENC_FILTER = 1023;    // glitch filter in 12.5 ns ticks (1023 = ~12.8 us): ignores PWM noise spikes
+static long count() { return (long)encoder.getCount() * ENC_SIGN; }
+static void setCount(long c) { encoder.setCount((int64_t)c * ENC_SIGN); }
 
 // ================= PWM (core 2.x and 3.x) =================
 static const int PWM_TOP = 1023;
@@ -135,8 +138,10 @@ void motorBegin() {
   pinMode(PIN_PH, OUTPUT);
   pinMode(PIN_FAULT, INPUT_PULLUP);
   pinMode(PIN_ENC_A, INPUT_PULLUP); pinMode(PIN_ENC_B, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(PIN_ENC_A), onA, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_ENC_B), onB, CHANGE);
+  ESP32Encoder::useInternalWeakPullResistors = puType::up;   // same pull-ups as INPUT_PULLUP before
+  encoder.attachFullQuad(PIN_ENC_A, PIN_ENC_B);
+  encoder.setFilter(ENC_FILTER);
+  encoder.setCount(0);
   pwmSetup(); pwm(0);
 
   prefs.begin("motor", false);
