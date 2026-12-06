@@ -20,3 +20,19 @@ Wiring: ESP GPIO43 (TX) -> P2.20, ESP GPIO44 (RX) <- P1.20, shared GND. Both 3.3
 
 If the board won't boot or no Bela program runs: one overlay failed, so none loaded. Restore the `.bak`
 (also possible from the SD card on a computer: `extlinux/extlinux.conf` on the boot partition).
+
+## The Bela program (`gizmo/`)
+
+`gizmo/render.cpp` reads the umbrella's lines from `/dev/ttyS4` (in an auxiliary task, not in `render()`) and mixes:
+sun loop (volume = SUN %), the zone's rain loop (crossfaded on zone changes; 2/8 -> 30, 3/7 -> 60, 4/6 -> 90,
+5 -> 120, 1 = off), thunder one-shot on WIND, everything faded out on STOP. Repeats change nothing. Each .wav is
+resampled to the Gem's rate on the fly, so any sample rate works. Levels: `MASTER_GAIN`, `SUN_GAIN`, `RAIN_GAIN`,
+`WIND_GAIN` at the top.
+
+Install: in the Bela IDE make a new C++ project `gizmo` and put these in its folder:
+`render.cpp`, `protocol.h`, `protocol.cpp` (from `code/bela/gizmo/`) and the sounds `sun.wav`, `30.wav`, `60.wav`,
+`90.wav`, `120.wav`, `thunder_wind.wav` (from `Gizmo/sounds/wav/`). Drag-and-drop into the IDE file list, or from a
+terminal on the PC: `scp render.cpp protocol.* ../../../sounds/wav/*.wav root@bela.local:Bela/projects/gizmo/`.
+Run it: the console lists each loaded file and then `RX ...` for every line from the umbrella.
+Missing sounds only print a warning. To start on boot: IDE project settings -> Run on boot.
+
