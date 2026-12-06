@@ -8,6 +8,8 @@
 //   sun.wav                       looped, volume = sun %
 //   30.wav 60.wav 90.wav 120.wav  looped, one at a time: zone 2/8 -> 30, 3/7 -> 60, 4/6 -> 90, 5 -> 120
 //                                 (crossfaded when the zone changes, so there's no jump)
+//   rain_umbrella.wav             rain on umbrella fabric: a continuous bed LAYERED under the zone rain whenever
+//                                 it rains, louder towards zone 5 (BED_LEVEL), fading in/out with the rain
 //   thunder_wind.wav              once per WIND, layered over whatever is playing
 // A missing file just prints a warning and stays silent, so the rest still works.
 //
@@ -38,11 +40,16 @@ const char *UART_DEV  = "/dev/ttyS4";  // UART4 on P1.20 (TX) / P2.20 (RX), enab
 const char *SUN_FILE  = "sun.wav";
 const char *RAIN_FILES[4] = {"30.wav", "60.wav", "90.wav", "120.wav"};
 const char *WIND_FILE = "thunder_wind.wav";
+const char *RAIN_BED_FILE = "rain_umbrella.wav";
 
 const float MASTER_GAIN = 0.8f;        // overall level (headphone out; there is no speaker amp on the Gem)
 const float SUN_GAIN    = 1.0f;        // per-sound balance: change these to mix the layers
 const float RAIN_GAIN   = 1.0f;
 const float WIND_GAIN   = 1.0f;
+const float RAIN_BED_GAIN = 0.7f;      // the umbrella-rain bed under the zone rain
+// Bed loudness per zone (index = zone): follows the rain intensity, softest at 2/8, loudest at 5. 1 = no rain.
+const float BED_LEVEL[9] = {0, 0, 0.5f, 0.7f, 0.85f, 1.0f, 0.85f, 0.7f, 0.5f};
+const float LOOP_EDGE_S = 0.03f;       // looped files fade in/out over this at their ends, so the loop point can't click
 const float VOL_FADE_S  = 0.05f;       // sun volume changes glide over this (stops zipper noise)
 const float XFADE_S     = 1.5f;        // rain crossfade when the zone changes
 const float STOP_FADE_S = 1.0f;        // STOP fades everything out over this
@@ -55,7 +62,15 @@ struct Sound {
   bool ok() const { return frames() > 0; }
 };
 
-static Sound sunSound, rainSound[4], windSound;
+static Sound sunSound, rainSound[4], windSound, rainBedSound;
+
+// Short fade at both ends of a looped sound: where the end joins the start there's then a tiny dip, never a click.
+static void fadeEdges(Sound &s, float seconds) {
+  size_t n = s.frames(), e = (size_t)(seconds * s.rate);
+  if (n < 2 * e || e == 0) return;
+  for (auto &d : s.ch)
+    for (size_t i = 0; i < e; i++) { float g = (float)i / e; d[i] *= g; d[n - 1 - i] *= g; }
+}
 
 static bool loadSound(Sound &s, const char *file) {
   SF_INFO info; memset(&info, 0, sizeof info);
@@ -101,7 +116,7 @@ struct Player {
 // glide coefficient for a time constant in seconds: gain moves ~63 % of the way in that time
 static float glide(float seconds, float rate) { return 1.0f - expf(-1.0f / (seconds * rate)); }
 
-static Player sun, rainA, rainB, wind;
+static Player sun, rainA, rainB, wind, rainBed;
 static Player *rainNow = &rainA, *rainOld = &rainB;      // crossfade: new zone fades in on rainNow
 static int    rainFile = -1;                             // which of the 4 rain files is playing (-1 none)
 
@@ -163,11 +178,17 @@ bool setup(BelaContext *context, void *) {
   loadSound(sunSound, SUN_FILE);
   for (int i = 0; i < 4; i++) loadSound(rainSound[i], RAIN_FILES[i]);
   loadSound(windSound, WIND_FILE);
+  loadSound(rainBedSound, RAIN_BED_FILE);
+  fadeEdges(sunSound, LOOP_EDGE_S);
+  for (auto &r : rainSound) fadeEdges(r, LOOP_EDGE_S);
+  fadeEdges(rainBedSound, LOOP_EDGE_S);
 
   sun.start(&sunSound, true, fs);                        // the sun loop always runs; its gain is the volume
   sun.k = glide(VOL_FADE_S, fs);
   rainA.k = rainB.k = glide(XFADE_S / 4, fs);            // ~98 % faded over XFADE_S
   wind.k = glide(VOL_FADE_S, fs);
+  rainBed.start(&rainBedSound, true, fs);                // the bed always runs; its gain follows the rain
+  rainBed.k = glide(XFADE_S / 4, fs);
 
   if (openUart()) {
     uartTask = Bela_createAuxiliaryTask(uartLoop, 50, "gizmo-uart");
@@ -184,7 +205,10 @@ void render(BelaContext *context, void *) {
   static int lastWind = 0, lastStop = 0;
   sun.target = SUN_GAIN * wantSun / 100.0f;
 
-  int f = rainFileForZone(wantZone);
+  int zone = wantZone;
+  rainBed.target = RAIN_BED_GAIN * ((zone >= 1 && zone <= 8) ? BED_LEVEL[zone] : 0);   // layered rain bed
+
+  int f = rainFileForZone(zone);
   if (f != rainFile) {                                   // new rain file (zone 2 -> 8 is the same file: no change)
     std::swap(rainNow, rainOld);                         // the old one fades out...
     rainOld->target = 0;
@@ -205,7 +229,7 @@ void render(BelaContext *context, void *) {
   } else if (wind.playing && wind.target > 0) wind.k = glide(VOL_FADE_S, fs);
 
   // ---- per sample: mix ----
-  Player *players[4] = {&sun, rainNow, rainOld, &wind};
+  Player *players[5] = {&sun, rainNow, rainOld, &wind, &rainBed};
   int outs = context->audioOutChannels < 2 ? context->audioOutChannels : 2;
   for (unsigned int n = 0; n < context->audioFrames; n++) {
     float mix[2] = {0, 0};
@@ -214,7 +238,8 @@ void render(BelaContext *context, void *) {
       if (!p->playing) continue;
       if (p->gain > 1e-5f) for (int c = 0; c < 2; c++) mix[c] += p->sample(c) * p->gain;
       p->advance();
-      if (p != &sun && p->target == 0 && p->gain < 1e-5f) p->playing = false;   // faded out: stop for good
+      // faded out: stop for good (not the sun or the bed - those loops always run, only their gain changes)
+      if (p != &sun && p != &rainBed && p->target == 0 && p->gain < 1e-5f) p->playing = false;
     }
     for (int c = 0; c < outs; c++) {
       float v = mix[c] * MASTER_GAIN;

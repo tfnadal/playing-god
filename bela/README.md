@@ -25,13 +25,14 @@ If the board won't boot or no Bela program runs: one overlay failed, so none loa
 
 `gizmo/render.cpp` reads the umbrella's lines from `/dev/ttyS4` (in an auxiliary task, not in `render()`) and mixes:
 sun loop (volume = SUN %), the zone's rain loop (crossfaded on zone changes; 2/8 -> 30, 3/7 -> 60, 4/6 -> 90,
-5 -> 120, 1 = off), thunder one-shot on WIND, everything faded out on STOP. Repeats change nothing. Each .wav is
+5 -> 120, 1 = off) with the umbrella-rain bed (`rain_umbrella.wav`) layered under it whenever it rains (louder
+towards zone 5), thunder one-shot on WIND, everything faded out on STOP. Repeats change nothing. Each .wav is
 resampled to the Gem's rate on the fly, so any sample rate works. Levels: `MASTER_GAIN`, `SUN_GAIN`, `RAIN_GAIN`,
-`WIND_GAIN` at the top.
+`WIND_GAIN`, `RAIN_BED_GAIN` and the per-zone `BED_LEVEL` table at the top.
 
 Install: in the Bela IDE make a new C++ project `gizmo` and put these in its folder:
 `render.cpp`, `protocol.h`, `protocol.cpp` (from `code/bela/gizmo/`) and the sounds `sun.wav`, `30.wav`, `60.wav`,
-`90.wav`, `120.wav`, `thunder_wind.wav` (from `Gizmo/sounds/wav/`). Drag-and-drop into the IDE file list, or from a
+`90.wav`, `120.wav`, `rain_umbrella.wav`, `thunder_wind.wav` (from `Gizmo/sounds/wav/`, credits in `sounds/CREDITS.md`). Drag-and-drop into the IDE file list, or from a
 terminal on the PC: `scp render.cpp protocol.* ../../../sounds/wav/*.wav root@bela.local:Bela/projects/gizmo/`.
 Run it: the console lists each loaded file and then `RX ...` for every line from the umbrella.
 Missing sounds only print a warning. To start on boot: IDE project settings -> Run on boot.
