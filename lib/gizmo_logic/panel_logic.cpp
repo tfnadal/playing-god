@@ -41,6 +41,43 @@ bool blowUpdate(BlowDetector &d, float levelPct, uint32_t now, float thresholdPc
   return false;
 }
 
+// ---------- blow vs bump ----------
+void highPassInit(HighPass &h, float cutoffHz, float sampleHz) {
+  h.prevX = h.prevY = 0;
+  if (cutoffHz <= 0 || sampleHz <= 0) { h.a = 1; return; }   // a = 1 with no history = passes x straight through
+  float rc = 1.0f / (2.0f * 3.14159265f * cutoffHz), dt = 1.0f / sampleHz;
+  h.a = rc / (rc + dt);
+}
+
+float highPassStep(HighPass &h, float x) {
+  // first-order high-pass: y[n] = a * (y[n-1] + x[n] - x[n-1])
+  float y = h.a * (h.prevY + x - h.prevX);
+  h.prevX = x; h.prevY = y;
+  return y;
+}
+
+float steadiness(const float *subRms, int n) {
+  if (!subRms || n <= 0) return 1;
+  float lo = subRms[0], hi = subRms[0];
+  for (int i = 1; i < n; i++) { if (subRms[i] < lo) lo = subRms[i]; if (subRms[i] > hi) hi = subRms[i]; }
+  if (hi <= 0) return 1;                     // silence
+  return lo / hi;
+}
+
+float blowLevel(float levelPct, float steady, float minSteady) { return steady >= minSteady ? levelPct : 0; }
+
+float sustainedPeak(const float *slots, int n, int span) {
+  if (!slots || n <= 0 || span <= 0) return 0;
+  if (span > n) span = n;
+  float best = 0; bool first = true;
+  for (int i = 0; i + span <= n; i++) {      // every window of `span` slots: its quietest slot
+    float m = slots[i];
+    for (int j = 1; j < span; j++) if (slots[i + j] < m) m = slots[i + j];
+    if (first || m > best) { best = m; first = false; }
+  }
+  return best;
+}
+
 // ---------- candle ----------
 static void candleSet(Candle &c, CandleState s, uint32_t now) { c.state = s; c.since = now; }
 

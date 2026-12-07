@@ -36,8 +36,10 @@ const int      STEPS_PER_CLICK = 4;      // quadrature steps per detent (try 2 i
 const bool     ENC_REVERSE     = false;  // true if turning clockwise counts down the zones
 
 // wind / candle
-const float    BLOW_PCT        = 50;     // % of the calibrated loudest blow that counts as blowing...
-const uint32_t BLOW_MS         = 500;    // ...held this long (ignores claps and taps)
+const float    BLOW_PCT        = 50;     // % of the calibrated (held) blow that counts as blowing...
+const uint32_t BLOW_MS         = 500;    // ...held this long (ignores claps and taps)...
+const float    MIN_STEADY      = 0.35;   // ...in windows at least this steady (0-1). Bumps/knocks are ~0-0.2, blowing
+                                         //    ~0.5-1. Raise if bumps still count, lower if real blows get rejected (see d)
 const float    MIC_SMOOTH      = 0.5;    // 0-1 per mic window (same as the tested panel code)
 const uint32_t OUT_TIMEOUT_MS  = 15000;  // candle out with no "WIND RETURN" for this long -> relights anyway
 const uint32_t FADE_MS         = 4000;   // candle fade-up time: set to about how long the ribs take to return to open
@@ -195,7 +197,9 @@ void loop() {
 
   // wind: one mic window (~50 ms) per loop, smoothed, then the blow detector (held BLOW_PCT for BLOW_MS)
   float lvl = micLevelPct();
-  windPct += (lvl - windPct) * MIC_SMOOTH;
+  // A window only counts if it's STEADY like blowing; a knock or bump is one spike -> counts as 0
+  float eff = blowLevel(lvl, micSteadiness(), MIN_STEADY);
+  windPct += (eff - windPct) * MIC_SMOOTH;
   now = millis();                                            // the mic window took ~50 ms
   bool blown = blowUpdate(blow, windPct, now, BLOW_PCT, BLOW_MS) || fakeBlow;
   fakeBlow = false;
@@ -213,7 +217,8 @@ void loop() {
   if (dbg && now - lastDbg > 250) {
     lastDbg = now;
     noInterrupts(); long steps = encSteps; interrupts();
-    Serial.printf("raw  light %4d (ambient %d)  enc steps %ld  mic rms %.0f lvl %.0f %%  blow %s\n",
-                  lightRaw, ambient, steps, micRms(), windPct, blow.armed ? "armed" : "wait for quiet");
+    Serial.printf("raw  light %4d (ambient %d)  enc steps %ld  mic rms %.0f steady %.2f%s  blow lvl %.0f %%  blow %s\n",
+                  lightRaw, ambient, steps, micRms(), micSteadiness(), micSteadiness() < MIN_STEADY ? " (spiky: ignored)" : "",
+                  windPct, blow.armed ? "armed" : "wait for quiet");
   }
 }

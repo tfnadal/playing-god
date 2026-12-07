@@ -34,6 +34,22 @@ struct BlowDetector {
 void blowInit(BlowDetector &d);
 bool blowUpdate(BlowDetector &d, float levelPct, uint32_t now, float thresholdPct, uint32_t holdMs);   // true once per blow
 
+// ---------- wind: telling a blow from a bump ----------
+// Blowing is steady broadband noise; a bump is a short low thump plus the mic module settling afterwards.
+// 1) High-pass filter the mic samples (~150 Hz): removes the thump and the slow drift, keeps the rush of breath.
+struct HighPass { float a, prevX, prevY; };
+void  highPassInit(HighPass &h, float cutoffHz, float sampleHz);   // cutoff <= 0 or sampleHz <= 0: passes through
+float highPassStep(HighPass &h, float x);                          // one sample in, one filtered sample out
+// 2) Steadiness of one window: its quietest sub-block RMS / its loudest (0-1). Blowing ~0.5-1, a knock ~0-0.2.
+//    All-zero (silence) or n <= 0 gives 1 (nothing unsteady about silence).
+float steadiness(const float *subRms, int n);
+// 3) Only steady windows count as blowing: the level if steadiness >= minSteady, else 0.
+float blowLevel(float levelPct, float steady, float minSteady);
+// Calibration: loudest SUSTAINED level = the max over time of the min of `span` consecutive slots (e.g. 5 x 100 ms
+// = a 0.5 s hold), so one spike (a bump during calibration) can't set 100 %. n < span uses the whole array.
+// n <= 0 or span <= 0 gives 0.
+float sustainedPeak(const float *slots, int n, int span);
+
 // ---------- wind: candle LED ----------
 // LIT --blow--> OUT --"WIND RETURN"--> RELIGHTING --"WIND DONE"--> LIT
 // The ribs' movement drives the relight. Timeouts make sure it never stays dark if the umbrella goes quiet:

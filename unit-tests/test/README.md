@@ -31,6 +31,11 @@ shows a bug, leave the test failing and note it at the top of the test file – 
   repeated DONE/RETURN; both timeouts (exact and +1 ms); `candleWindOn` in each state; brightness at 0, mid, end of
   the fade and after it; `fadeMs = 0`; wrap.
 
+- Blow vs bump: `highPassInit`/`highPassStep` (DC in -> decays to ~0; a 1 kHz sine at 8 kHz passes nearly
+  unchanged; cutoff 0 = pass-through); `steadiness` (equal values = 1, one spike among zeros ~0, all zero = 1,
+  n = 0, NULL); `blowLevel` exactly at `minSteady`; `sustainedPeak` (a single spike doesn't win over a lower held
+  run, span > n, span 0, n 0, NULL, negative values).
+
 ### umbrella
 - `weatherMode`: all combinations, zone 1 = rain off, zones out of range.
 - `panelAnim`: every weather × panels 0–5, plus panel −1 and 6.
