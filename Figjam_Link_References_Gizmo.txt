@@ -17,7 +17,7 @@ Supplyframe. (2025, February 4). FIT0521 footprint, schematic symbol and 3D mode
 
 Universfield. (2022, October 31). Thunder strike by Universfield| royalty-free music. Pixabay.Com. https://pixabay.com/sound-effects/nature-thunder-strike-124463/
 
-
+Claude. (2026, December 1). Coding plan for 3 boards. Anthropic. Claude. https://claude.ai/share/515c4514-1945-4f15-af4f-22e79aac434a
 
 Link to FigJam for brainstorming, ideation, process, and code architecture
 
