@@ -1,0 +1,24 @@
+Sources and link to FigJam
+
+
+Sources of sound and CAD models
+
+FASSounds. (2023, July 31). Good night - lofi cozy chill music | royalty-free music. Pixabay.Com. https://pixabay.com/music/beats-good-night-lofi-cozy-chill-music-160166/
+
+freesound_community. (2023a, May 15). Message of the sun deep cosmic drone sound effect. Pixabay.Com. https://pixabay.com/sound-effects/musical-message-of-the-sun-72756/
+
+freesound_community. (2023b, May 18). Rain on tent and umbrella sound effect. Pixabay. https://pixabay.com/sound-effects/nature-rain-medium-on-fabric-tent-umbrella-10-17281/
+
+Stratasys Inc. (2024, January 1). Free CAD designs, files & 3D models | the GrabCAD community library. GrabCAD. https://grabcad.com/library/5mm-x-8mm-aluminium-coupler-1/details?folder_id=13939580
+
+Stratasys Inc. (2026, July 5). Free CAD designs, files & 3D models. The GrabCAD Community Library. https://grabcad.com/library/kfl08-flange-block-1
+
+Supplyframe. (2025, February 4). FIT0521 footprint, schematic symbol and 3D model by DFRobot. Component Search Engine. https://componentsearchengine.com/part-view/FIT0521/DFRobot
+
+Universfield. (2022, October 31). Thunder strike by Universfield| royalty-free music. Pixabay.Com. https://pixabay.com/sound-effects/nature-thunder-strike-124463/
+
+
+
+Link to FigJam for brainstorming, ideation, process, and code architecture
+
+https://www.figma.com/board/u03xTaECGxeaMszMOGvOMF/Brainstorming?node-id=0-1&t=9sKSqL3UDP4zZ19l-1
