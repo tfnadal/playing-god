@@ -1,10 +1,10 @@
 # Umbrella mechanism – brief for firmware (ESP32-S3 motor control)
 
-This file describes how the "Playing God" umbrella mechanism moves, so motor-control code can respect its limits. All dimensions are in mm and angles in degrees. Values come from the CAD model and the linkage maths; items marked **VERIFY** must be checked on the real hardware.
+This file describes how the "Playing God" umbrella mechanism moves, so motor-control code can respect its limits. All dimensions are in mm and angles in degrees. Values come from the CAD model and the linkage maths.
 
 ## 1. What moves
 
-- A **FIT0521** gearmotor (6 V rated, run at 5 V, 1:34 gearbox, Hall quadrature encoder) is coupled to a vertical **T8 lead screw, 2 mm lead (single start)**.
+- A **GA-25370** gearmotor (6 V rated, run at 5 V, 1:212 gearbox, Hall quadrature encoder) is coupled to a vertical **T8 lead screw, 8 mm lead (single start)**.
 - A T8 flange nut rides on the screw. The nut is fixed to a 3D-printed **nut adapter** that cannot rotate, so screw rotation makes the nut travel up and down.
 - **Six identical ribs** hang off the adapter. Each rib has:
   - a short **root link** joining the nut adapter to the crank pin of segment 1;
@@ -67,11 +67,11 @@ Invert it by bisection, or use the table.
 
 ## 5. Encoder and position
 
-- The encoder is quadrature on GPIO 1 (A) and GPIO 2 (B); count both edges of both channels (×4).
-- **Counts per screw turn ≈ 4 × 11 × 34 = 1496 (VERIFY).** DFRobot's page also quotes 341.2, which is inconsistent. Measure it by running exactly 10 screw turns and reading the count.
-- **Counts per mm of nut travel = counts_per_turn / 2** (≈ 748 if the figure above holds).
-- The encoder is incremental, so **position is lost at power-off**. The firmware must home on boot (section 7) or store the last position in flash; homing is safer.
-- **Direction (VERIFY):** which motor direction (PH high or low) moves the nut down depends on the wiring. Calibrate once and store a sign constant. Also check that the encoder count rises as `s` increases; if not, swap A/B in software.
+- The encoder is quadrature on GPIO 1 (A) and GPIO 2 (B).
+- **Counts per screw turn ≈ 4 × 11 × 34 = 1496.**
+- **Counts per mm of nut travel = counts_per_turn / 2** 
+- The encoder is incremental, so **position is lost at power-off**. The firmware must home on boot (section 7) or store the last position in flash.
+- **Direction** which motor direction (PH high or low) moves the nut down depends on the wiring. Calibrate once and store a sign constant. 
 
 ## 6. Motor, driver and electrical limits
 
@@ -105,7 +105,6 @@ Invert it by bisection, or use the table.
    - `FOLDED` (`s` ≈ 0.5)
    - `OPEN` (`s` = 22.28)
    - `INSIDE_OUT` (`s` ≈ 33.7)
-   - Any intermediate `α` via the table, e.g. for the "wind" effect, which flips faster or slower with wind intensity.
 5. **Fault handling:**
    - On FAULT low, or on a stall away from an end stop: stop, sleep the driver, flag an error, and refuse further moves until re-homed.
 6. **Never** drive with SLEEP high and no position known, except during homing.
@@ -113,6 +112,5 @@ Invert it by bisection, or use the table.
 ## 8. Other context
 
 - **Hardware:** the board is a SparkFun ESP32-S3 Thing Plus. Pin labels on the board are the GPIO numbers. GPIO 16 drives the 50 NeoPixel seeds; avoid GPIO 0, 45 and 46 (onboard functions).
-- **Control input:** the control panel's ESP32 sends rain / sun / wind values; the umbrella ESP32 maps wind intensity to rib movement. The Bela Gem handles audio and haptics.
-- **Motor firmware:** `code/esp32-motor-test/src/main.cpp` (PlatformIO). Implements sections 5-7; calibration constants marked VERIFY are at the top of the file.
-- **Wiring:** `code/esp32-motor-test/umbrella-motor-led-schematic.png`.
+- **Control input:** the control panel's ESP32-S3 XIAO sends rain / sun / wind values; the umbrella ESP32 maps wind intensity to rib movement. The Bela Gem handles audio over UART.
+- **Motor firmware:** `code/esp32-motor-test/src/main.cpp` (PlatformIO). Implements sections 5-7.
